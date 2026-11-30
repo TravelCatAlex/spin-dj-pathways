@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server';
 
 import { prefixOwner } from './app/lib/role';
 import { sessionSupabase } from './app/lib/supabase-session';
+import { isWlWebhookDelivery, relayWlWebhook } from './app/lib/wl-webhook-relay';
 
 /**
  * PROXY - the session refresh, and an optimistic gate in front of /student.
@@ -43,6 +44,15 @@ function isGuarded(pathname: string) {
 }
 
 export async function proxy(request: NextRequest) {
+  // WELLNESSLIVING'S WEBHOOK, FIRST AND ALONE. WL posts to this site's root (the
+  // URL it was given) and the royalty-reporting service does the work - see
+  // app/lib/wl-webhook-relay.ts. It runs before the session code because a
+  // webhook has no session, and returns the downstream status so WL retries a
+  // failure. Anything else - a visitor's GET of "/" included - is untouched.
+  if (isWlWebhookDelivery(request.method, request.nextUrl.pathname, request.headers.get('user-agent'))) {
+    return relayWlWebhook(request, process.env.WL_WEBHOOK_RELAY_URL);
+  }
+
   const { supabase, commit } = sessionSupabase(request);
 
   const { data } = await supabase.auth.getClaims();
