@@ -1,8 +1,9 @@
 import Card from '../components/molecules/Card';
 import { readOnlyClient } from '../lib/require-role';
 import type { RelationshipOption, RosterRow } from '../lib/signoff-mapping';
-import { needsAttention } from '../lib/signoff-mapping';
+import { pageWindow, parsePage } from '../lib/signoff-mapping';
 import MappingTable from './MappingTable';
+import Pager from './Pager';
 
 /**
  * PAGE — /admin
@@ -17,24 +18,43 @@ import MappingTable from './MappingTable';
  * question on sight: what still needs doing. It is also why this stays a Server
  * Component while the other portals' pages are client ones.
  *
+ * PAGING IS IN THE URL, not in component state, and that follows from the above.
+ * A server-rendered page cannot hold a cursor between renders; putting the page
+ * number in the query string means it survives a refresh, it can be linked to,
+ * and the browser's back button walks back through the roster the way anybody
+ * would expect.
+ *
+ * THE COUNTS COME FROM THE DATABASE. They describe the whole roster, not this
+ * page - window functions, computed before the LIMIT (migration 0078). Counting
+ * the rows in hand would make the summary shrink as the admin paged forward and
+ * read as progress.
+ *
  * BOTH READS GO THROUGH `public`, WHICH THE PORTAL OTHERWISE CANNOT TOUCH. The
  * roster joins `member_group`, `member_group_member` and `person` - the
  * WellnessLiving mirror, unaddressable since migration 0047 and carrying RLS
- * with no policies. `signoff_admin_roster()` (migration 0076) is a SECURITY
- * DEFINER function that checks `app.current_is_admin()` itself, so a non-admin
- * reaching this page is handed an empty list BY THE DATABASE rather than by the
- * guard in the layout. The guard is there so they get their own page instead;
- * the empty list is what makes the guard's absence survivable.
+ * with no policies. `signoff_admin_roster()` is a SECURITY DEFINER function that
+ * checks `app.current_is_admin()` itself, so a non-admin reaching this page is
+ * handed an empty list BY THE DATABASE rather than by the guard in the layout.
  */
 export const dynamic = 'force-dynamic';
 
-export default async function AdminParentMappingPage() {
+/** Enough to work through without scrolling forever; small enough to load fast. */
+const PAGE_SIZE = 25;
+
+export default async function AdminParentMappingPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const page = parsePage((await searchParams)['page']);
   const supabase = await readOnlyClient();
 
   // `.schema('public')`: the client defaults to `app` (0047), and both of these
   // live in public beside the mirror they read.
   const [rosterResult, typesResult] = await Promise.all([
-    supabase.schema('public').rpc('signoff_admin_roster'),
+    supabase
+      .schema('public')
+      .rpc('signoff_admin_roster', { p_limit: PAGE_SIZE, p_offset: (page - 1) * PAGE_SIZE }),
     supabase.schema('public').rpc('signoff_relationship_types'),
   ]);
 
@@ -58,7 +78,12 @@ export default async function AdminParentMappingPage() {
 
   const roster = (rosterResult.data ?? []) as RosterRow[];
   const options = (typesResult.data ?? []) as RelationshipOption[];
-  const outstanding = needsAttention(roster).length;
+
+  // Every row carries the same totals. Zero rows means either an empty roster or
+  // a page past the end, and both honestly total nothing we can show.
+  const total = roster[0]?.total_count ?? 0;
+  const outstanding = roster[0]?.attention_count ?? 0;
+  const window = pageWindow(page, PAGE_SIZE, total, roster.length);
 
   return (
     <Card title="Parent mapping" icon="users" action={null}>
@@ -72,7 +97,7 @@ export default async function AdminParentMappingPage() {
 
       <div className="mb-4 mt-4 flex flex-wrap items-center gap-2">
         <span className="rounded-full bg-canvas px-3 py-1.5 text-[12px] font-semibold text-ink-soft">
-          {roster.length} SDC {roster.length === 1 ? 'student' : 'students'}
+          {total} SDC {total === 1 ? 'student' : 'students'}
         </span>
         <span
           className={
@@ -88,11 +113,22 @@ export default async function AdminParentMappingPage() {
       {outstanding > 0 ? (
         <p className="mb-4 rounded-[12px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] leading-relaxed text-amber-900">
           No sign-off form goes out for a student until a parent or guardian is
-          recorded for them. Those students are listed first.
+          recorded for them. Those students are listed first, so the work is at the
+          front of the list rather than scattered through it.
         </p>
       ) : null}
 
-      <MappingTable roster={roster} options={options} />
+      {roster.length === 0 ? (
+        <p className="rounded-[12px] border border-line bg-canvas px-4 py-6 text-center text-[13px] text-ink-soft">
+          {total === 0
+            ? 'No students are in the SDC Clients group.'
+            : 'There is nothing on this page. Go back to the first one.'}
+        </p>
+      ) : (
+        <MappingTable roster={roster} options={options} />
+      )}
+
+      <Pager page={page} total={total} window={window} hideWhenSingle={total <= PAGE_SIZE} />
     </Card>
   );
 }

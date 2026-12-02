@@ -4,13 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Fragment, useState } from 'react';
 
 import type { RelationshipOption, RosterRow, RowState } from '../lib/signoff-mapping';
-import {
-  fiSummary,
-  relationshipLabel,
-  rowState,
-  saveWarning,
-  wlProfileUrl,
-} from '../lib/signoff-mapping';
+import { fiSummary, relationshipLabel, saveWarning, wlProfileUrl } from '../lib/signoff-mapping';
 
 /**
  * The list, and the form for one row.
@@ -91,7 +85,9 @@ export default function MappingTable({ roster, options }: Props) {
         </thead>
         <tbody>
           {roster.map((row) => {
-            const state = rowState(row);
+            // Decided by signoff_admin_roster() (0078), so the badge and the
+            // count above the table can never disagree.
+            const state = row.state;
             const open = openUid === row.uid;
             return (
               <Fragment key={row.uid}>
@@ -220,6 +216,7 @@ function MappingForm({
   const [query, setQuery] = useState('');
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [searched, setSearched] = useState(false);
+  const [lastQuery, setLastQuery] = useState('');
   const [chosen, setChosen] = useState<Candidate | null>(null);
   const [type, setType] = useState<string>(row.relationship_type ?? 'parent');
   const [busy, setBusy] = useState(false);
@@ -229,13 +226,28 @@ function MappingForm({
 
   async function search() {
     setError(null);
-    const response = await fetch(`/api/v1/admin/parent-search?q=${encodeURIComponent(query)}`);
+
+    // The route refuses a query under two characters, because an empty one is
+    // "list every client we have, with their email addresses". Saying so here
+    // is the difference between an instruction and "Nobody matched", which
+    // would be a lie - nobody was looked for.
+    if (query.trim().length < 2) {
+      setCandidates([]);
+      setSearched(false);
+      setError('Type at least two characters of the parent’s name or email.');
+      return;
+    }
+
+    const response = await fetch(
+      `/api/v1/admin/parent-search?q=${encodeURIComponent(query.trim())}`,
+    );
     const body = (await response.json()) as { people?: Candidate[]; error?: { message: string } };
     if (!response.ok) {
       setError(body.error?.message ?? 'The search failed.');
       return;
     }
     setCandidates(body.people ?? []);
+    setLastQuery(query.trim());
     setSearched(true);
   }
 
@@ -317,8 +329,9 @@ function MappingForm({
 
       {searched && candidates.length === 0 ? (
         <p className="mt-3 text-[13px] text-ink-soft">
-          Nobody matched. The parent must already be a WellnessLiving client &mdash; if
-          they are not, there is nobody here to point at.
+          Nobody matched &ldquo;{lastQuery}&rdquo;. Try their email address, or the uid from
+          their WellnessLiving profile. The parent must already be a WellnessLiving
+          client &mdash; if they are not, there is nobody here to point at.
         </p>
       ) : null}
 

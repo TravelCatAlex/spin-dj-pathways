@@ -148,3 +148,23 @@ for pages that do not exist.
 
 36 tests, type-check and build all pass. The page has still only been seen
 unstyled; nobody has looked at the chromed version.
+
+### 2026-12-02 (pagination)
+
+- 25 a page, with the page number in the **URL** rather than component
+  state: the page is a Server Component and cannot hold a cursor between
+  renders, and the query string means a refresh keeps your place, the page
+  can be linked to, and the back button walks back through the roster.
+- `rowState()` and `needsAttention()` are **gone**. The counts had to move to
+  SQL (a page of twenty-five cannot count 216), and counting what needs
+  attention means defining it — so `state` comes from
+  `signoff_admin_roster()` (0078) and this repo renders it.
+- `parsePage()` and `pageWindow()` were extracted so the arithmetic stays
+  testable after the state logic left. The last page is counted from the rows
+  actually returned, not from arithmetic, which would claim "201-225 of 216".
+- Also fixed: a search under two characters said "Nobody matched", which was
+  a lie — nobody was looked for. It now says to type more, and a genuine
+  miss quotes what was searched for.
+- 45 tests. 6 new mutations all red, including trusting the page number
+  straight from the URL (which reaches the database inside an OFFSET) and
+  assuming a full last page.

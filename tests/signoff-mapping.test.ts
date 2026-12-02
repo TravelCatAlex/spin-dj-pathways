@@ -3,13 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   dependsOnStudent,
   fiSummary,
-  needsAttention,
+  pageWindow,
+  parsePage,
   relationshipLabel,
-  rowState,
   saveWarning,
   wlProfileUrl,
   type RelationshipOption,
-  type RosterRow,
 } from '../app/lib/signoff-mapping';
 import {
   ADMIN_PREFIX,
@@ -42,19 +41,6 @@ const OPTIONS: RelationshipOption[] = [
   { value: 'care_receiver', can_sign: false },
   { value: 'other', can_sign: false },
 ];
-
-const row = (over: Partial<RosterRow> = {}): RosterRow => ({
-  uid: 'stu',
-  student_name: 'Test Student',
-  fi_titles: ['ISS'],
-  parent_uid: 'par',
-  parent_name: 'Test Parent',
-  parent_email: 'parent@example.test',
-  relationship_type: 'parent',
-  can_sign: true,
-  mapped_at: '2026-12-02T10:00:00+00:00',
-  ...over,
-});
 
 describe('the admin prefix is a capability, not a role', () => {
   // The bug this prevents is a redirect loop: the studio admin is staff, so they
@@ -156,39 +142,6 @@ describe('what the admin is told when they save', () => {
   });
 });
 
-describe('the state of a row', () => {
-  it('is ready only when a parent who may sign has an address', () => {
-    expect(rowState(row())).toBe('ready');
-  });
-
-  it('is unmapped when nobody has been recorded', () => {
-    expect(rowState(row({ relationship_type: null, can_sign: null, parent_uid: null }))).toBe(
-      'unmapped',
-    );
-  });
-
-  it('is held when the recorded relationship may not sign', () => {
-    expect(rowState(row({ relationship_type: 'sibling', can_sign: false }))).toBe('held');
-  });
-
-  // The quiet one: a finished-looking mapping that sends nothing, because the
-  // parent's own profile has no email on it.
-  it('is unreachable when the mapped parent has no address', () => {
-    expect(rowState(row({ parent_email: null }))).toBe('unreachable');
-    expect(rowState(row({ parent_email: '   ' }))).toBe('unreachable');
-  });
-
-  it('counts everything that is not ready as needing attention', () => {
-    const rows = [
-      row(),
-      row({ uid: 'a', relationship_type: null, can_sign: null }),
-      row({ uid: 'b', relationship_type: 'child', can_sign: false }),
-      row({ uid: 'c', parent_email: null }),
-    ];
-    expect(needsAttention(rows).map((r) => r.uid)).toEqual(['a', 'b', 'c']);
-  });
-});
-
 describe('how a row reads', () => {
   it('spells the types the way WellnessLiving spells them', () => {
     expect(relationshipLabel('care_receiver')).toBe('Care receiver');
@@ -245,5 +198,76 @@ describe('where somebody lands after signing in', () => {
   // capability is a real state, not an error, and still belongs on /unlinked.
   it('does not turn every role-less identity into an admin', () => {
     expect(landingFor('none', false)).not.toBe('/admin');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Paging (migration 0078 pages the roster; these are the sums around it)
+// ---------------------------------------------------------------------------
+
+describe('the page number out of the URL', () => {
+  it('reads a normal page', () => {
+    expect(parsePage('3')).toBe(3);
+    expect(parsePage(undefined)).toBe(1);
+  });
+
+  // A query string is a string from a stranger. Every one of these would
+  // otherwise reach the database as part of an OFFSET.
+  it.each([['0'], ['-5'], ['abc'], [''], ['1e9999'], ['NaN']])(
+    'falls back to page one for %o',
+    (raw) => {
+      expect(parsePage(raw)).toBe(1);
+    },
+  );
+
+  it('takes the first value when a parameter is repeated', () => {
+    expect(parsePage(['2', '9'])).toBe(2);
+  });
+});
+
+describe('what the pager says', () => {
+  it('counts the first page from one', () => {
+    const w = pageWindow(1, 25, 216, 25);
+    expect(w.firstOnPage).toBe(1);
+    expect(w.lastOnPage).toBe(25);
+    expect(w.lastPage).toBe(9);
+    expect(w.hasPrevious).toBe(false);
+    expect(w.hasNext).toBe(true);
+  });
+
+  it('counts a middle page from where it starts', () => {
+    const w = pageWindow(2, 25, 216, 25);
+    expect(w.firstOnPage).toBe(26);
+    expect(w.lastOnPage).toBe(50);
+    expect(w.hasPrevious).toBe(true);
+    expect(w.hasNext).toBe(true);
+  });
+
+  // The last page is short. Arithmetic alone would claim "201-225 of 216",
+  // which is why rowsOnPage is counted rather than assumed.
+  it('does not overcount a short last page', () => {
+    const w = pageWindow(9, 25, 216, 16);
+    expect(w.firstOnPage).toBe(201);
+    expect(w.lastOnPage).toBe(216);
+    expect(w.hasNext).toBe(false);
+  });
+
+  // "Showing 1-0 of 0" is what a bare (page - 1) * size + 1 produces, and it
+  // reads like a bug to anybody looking at it.
+  it('reports nothing as 0 of 0, not 1 of 0', () => {
+    const w = pageWindow(1, 25, 0, 0);
+    expect(w.firstOnPage).toBe(0);
+    expect(w.lastOnPage).toBe(0);
+    expect(w.lastPage).toBe(1);
+    expect(w.hasNext).toBe(false);
+  });
+
+  it('offers no next step past the end', () => {
+    expect(pageWindow(99, 25, 216, 0).hasNext).toBe(false);
+  });
+
+  it('treats an exact multiple as a whole last page', () => {
+    expect(pageWindow(2, 25, 50, 25).hasNext).toBe(false);
+    expect(pageWindow(1, 25, 50, 25).hasNext).toBe(true);
   });
 });

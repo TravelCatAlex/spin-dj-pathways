@@ -32,6 +32,11 @@ export interface RosterRow {
   readonly relationship_type: RelationshipType | null;
   readonly can_sign: boolean | null;
   readonly mapped_at: string | null;
+  /** Decided by `signoff_admin_roster()` (0078), not here — see `RowState`. */
+  readonly state: RowState;
+  /** The whole roster, not this page: a window function, run before the LIMIT. */
+  readonly total_count: number;
+  readonly attention_count: number;
 }
 
 /**
@@ -138,31 +143,29 @@ export function saveWarning(
 }
 
 /**
- * The one-line state of a row, for the list.
+ * The four states a row can be in.
  *
- * `held` covers both "nobody is mapped" and "mapped to someone who cannot sign",
- * because the sync treats them identically - one skip reason, `no-parent` - and
- * what the admin does next is the same either way: open the mapping. The
- * *reason* column is what tells them which.
+ * ============ DECIDED IN SQL, NOT HERE, AND THAT IS DELIBERATE ============
+ * This used to be a `rowState(row)` function. Paging took it away: the page now
+ * holds twenty-five rows and the summary line has to count the whole roster, so
+ * the database had to decide what "needs attention" means in order to count it.
+ * Having decided, it may as well say so per row - otherwise the badge on a row
+ * and the number above the table would be two statements of one rule, in two
+ * repositories, free to drift apart. `signoff_admin_roster()` (migration 0078)
+ * holds the single CASE; this type is the vocabulary the portal renders.
+ *
+ *   unmapped     nobody recorded. Waiting on an admin.
+ *   held         recorded, but that relationship may not sign.
+ *   unreachable  recorded, may sign, and no address on their profile - looks
+ *                finished and sends nothing.
+ *   ready        a parent who may sign, with somewhere to send it.
+ *
+ * The first three are all `no-parent` to the sync: it holds the lesson, and what
+ * the admin does next is the same in each case - open the mapping. They are
+ * separate here because *why* it is held is what the admin needs to read.
+ * =========================================================================
  */
 export type RowState = 'unmapped' | 'held' | 'unreachable' | 'ready';
-
-export function rowState(row: RosterRow): RowState {
-  if (row.relationship_type === null) return 'unmapped';
-  if (row.can_sign !== true) return 'held';
-
-  // Mapped, eligible, and no address: the mapping looks finished on this screen
-  // and sends nothing. Giving it its own state is the only way the admin finds
-  // out here rather than from a month-end report.
-  if ((row.parent_email ?? '').trim() === '') return 'unreachable';
-
-  return 'ready';
-}
-
-/** Students who still need an admin's attention, which is what the page is for. */
-export function needsAttention(rows: readonly RosterRow[]): RosterRow[] {
-  return rows.filter((r) => rowState(r) !== 'ready');
-}
 
 /**
  * The student's FI, in the words the report uses.
@@ -187,4 +190,55 @@ export function fiSummary(fiTitles: readonly string[]): string {
  */
 export function wlProfileUrl(uid: string): string {
   return `https://app.wellnessliving.com/rs/profile.html?uid=${encodeURIComponent(uid)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Paging
+// ---------------------------------------------------------------------------
+
+/**
+ * The page number out of the URL.
+ *
+ * A query string is a string from a stranger. Anything that is not a whole
+ * number above zero is page one, because the alternatives - a crash, or an
+ * `OFFSET -50` - are both worse than showing somebody the start of the list.
+ */
+export function parsePage(raw: string | string[] | undefined): number {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const parsed = Number.parseInt(value ?? '1', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+}
+
+export interface PageWindow {
+  readonly firstOnPage: number;
+  readonly lastOnPage: number;
+  readonly lastPage: number;
+  readonly hasPrevious: boolean;
+  readonly hasNext: boolean;
+}
+
+/**
+ * What the pager says, and which steps it offers.
+ *
+ * `rowsOnPage` is counted rather than assumed: the last page is short, and
+ * arithmetic alone would claim "Showing 201-225 of 216".
+ *
+ * An empty roster reports 0-0 of 0 rather than 1-0, which is what a bare
+ * `(page - 1) * size + 1` produces and which reads like a bug to anybody
+ * looking at it.
+ */
+export function pageWindow(
+  page: number,
+  pageSize: number,
+  total: number,
+  rowsOnPage: number,
+): PageWindow {
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  return {
+    firstOnPage: total === 0 || rowsOnPage === 0 ? 0 : (page - 1) * pageSize + 1,
+    lastOnPage: (page - 1) * pageSize + rowsOnPage,
+    lastPage,
+    hasPrevious: page > 1,
+    hasNext: page < lastPage,
+  };
 }
