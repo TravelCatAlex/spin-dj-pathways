@@ -1,6 +1,7 @@
 import Link from 'next/link';
 
-import type { PageWindow } from '../lib/signoff-mapping';
+import type { PageWindow, RosterView } from '../lib/signoff-mapping';
+import { rosterHref } from '../lib/signoff-mapping';
 
 /**
  * The pager under the roster.
@@ -19,11 +20,15 @@ import type { PageWindow } from '../lib/signoff-mapping';
  */
 export default function Pager({
   page,
+  view,
+  search,
   total,
   window,
   hideWhenSingle,
 }: {
   page: number;
+  view: RosterView;
+  search: string;
   total: number;
   window: PageWindow;
   hideWhenSingle: boolean;
@@ -56,7 +61,7 @@ export default function Pager({
           goes nowhere still looks clickable and still takes a tab stop.
         */}
         {hasPrevious ? (
-          <Link href={`/admin?page=${page - 1}`} className={`${step} text-purple hover:border-purple`}>
+          <Link href={rosterHref(view, page - 1, search)} className={`${step} text-purple hover:border-purple`}>
             &larr; Previous
           </Link>
         ) : (
@@ -64,7 +69,7 @@ export default function Pager({
         )}
 
         {hasNext ? (
-          <Link href={`/admin?page=${page + 1}`} className={`${step} text-purple hover:border-purple`}>
+          <Link href={rosterHref(view, page + 1, search)} className={`${step} text-purple hover:border-purple`}>
             Next &rarr;
           </Link>
         ) : (

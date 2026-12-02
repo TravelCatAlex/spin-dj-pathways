@@ -1,7 +1,15 @@
 import Card from '../components/molecules/Card';
 import { readOnlyClient } from '../lib/require-role';
-import type { RelationshipOption, RosterRow } from '../lib/signoff-mapping';
-import { pageWindow, parsePage } from '../lib/signoff-mapping';
+import type { RelationshipOption, RosterCounts, RosterRow } from '../lib/signoff-mapping';
+import {
+  pageWindow,
+  parsePage,
+  parseSearch,
+  parseView,
+  totalForView,
+} from '../lib/signoff-mapping';
+import RosterSearch from './RosterSearch';
+import ViewTabs from './ViewTabs';
 import MappingTable from './MappingTable';
 import Pager from './Pager';
 
@@ -46,22 +54,37 @@ export default async function AdminParentMappingPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const page = parsePage((await searchParams)['page']);
+  const params = await searchParams;
+  const page = parsePage(params['page']);
+  const view = parseView(params['view']);
+  const search = parseSearch(params['q']);
   const supabase = await readOnlyClient();
 
   // `.schema('public')`: the client defaults to `app` (0047), and both of these
   // live in public beside the mirror they read.
-  const [rosterResult, typesResult] = await Promise.all([
+  const [rosterResult, countsResult, typesResult] = await Promise.all([
     supabase
       .schema('public')
-      .rpc('signoff_admin_roster', { p_limit: PAGE_SIZE, p_offset: (page - 1) * PAGE_SIZE }),
+      .rpc('signoff_admin_roster', {
+        p_limit: PAGE_SIZE,
+        p_offset: (page - 1) * PAGE_SIZE,
+        p_filter: view,
+        p_search: search,
+      }),
+    // SEPARATE FROM THE ROWS, deliberately (0082). These counts used to ride on
+    // each roster row, so a view matching no students returned no rows and the
+    // page read every total as zero - it told an admin who had just removed
+    // their only link that the studio had 0 students and 0 needing attention,
+    // when it had 216 of each. A number describing the whole roster cannot
+    // travel on a row from one page of one view of it.
+    supabase.schema('public').rpc('signoff_admin_roster_counts', { p_search: search }),
     supabase.schema('public').rpc('signoff_relationship_types'),
   ]);
 
   // A failed read is shown as a failed read. An empty table would say "every
   // student is mapped", which is the most misleading thing this page could
   // claim - it is exactly the state that means nobody needs to do anything.
-  if (rosterResult.error || typesResult.error) {
+  if (rosterResult.error || countsResult.error || typesResult.error) {
     return (
       <Card title="Parent mapping" icon="users" action={null}>
         <p
@@ -70,7 +93,9 @@ export default async function AdminParentMappingPage({
         >
           The student list could not be read. This is not the same as there being
           nothing to do, so nothing is shown. Details:{' '}
-          {rosterResult.error?.message ?? typesResult.error?.message}
+          {rosterResult.error?.message ??
+            countsResult.error?.message ??
+            typesResult.error?.message}
         </p>
       </Card>
     );
@@ -79,10 +104,14 @@ export default async function AdminParentMappingPage({
   const roster = (rosterResult.data ?? []) as RosterRow[];
   const options = (typesResult.data ?? []) as RelationshipOption[];
 
-  // Every row carries the same totals. Zero rows means either an empty roster or
-  // a page past the end, and both honestly total nothing we can show.
-  const total = roster[0]?.total_count ?? 0;
-  const outstanding = roster[0]?.attention_count ?? 0;
+  // signoff_admin_roster_counts ALWAYS returns exactly one row - an aggregate
+  // with no GROUP BY does, even over nothing - so an empty tab now reports a
+  // true zero rather than an absence that renders as one.
+  const counts = (countsResult.data ?? [])[0] as RosterCounts | undefined;
+  const outstanding = Number(counts?.attention_count ?? 0);
+  const linked = Number(counts?.linked_count ?? 0);
+  const all = Number(counts?.all_count ?? 0);
+  const total = totalForView(view, counts);
   const window = pageWindow(page, PAGE_SIZE, total, roster.length);
 
   return (
@@ -96,8 +125,15 @@ export default async function AdminParentMappingPage({
       </p>
 
       <div className="mb-4 mt-4 flex flex-wrap items-center gap-2">
+        {/*
+          "SDC students" only when the list IS the roster. Under a search these
+          counts describe what the search left (0081), and calling 3 matches
+          "3 SDC students" would misreport the size of the studio.
+        */}
         <span className="rounded-full bg-canvas px-3 py-1.5 text-[12px] font-semibold text-ink-soft">
-          {total} SDC {total === 1 ? 'student' : 'students'}
+          {search === ''
+            ? `${all} SDC ${all === 1 ? 'student' : 'students'}`
+            : `${all} matching ${all === 1 ? 'student' : 'students'}`}
         </span>
         <span
           className={
@@ -110,6 +146,20 @@ export default async function AdminParentMappingPage({
         </span>
       </div>
 
+      {/*
+        ONE LINE: tabs left, search right. They are the two ways of narrowing the
+        same list, so they belong on the same line rather than stacked - and the
+        search sits at the far end because the tabs are what the eye reads first
+        to see where the work is.
+
+        `justify-between` with `flex-wrap`: on a narrow window the search drops
+        to its own line under the tabs instead of squeezing them.
+      */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <ViewTabs view={view} attentionCount={outstanding} linkedCount={linked} search={search} />
+        <RosterSearch view={view} search={search} />
+      </div>
+
       {outstanding > 0 ? (
         <p className="mb-4 rounded-[12px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] leading-relaxed text-amber-900">
           No sign-off form goes out for a student until a parent or guardian is
@@ -120,15 +170,28 @@ export default async function AdminParentMappingPage({
 
       {roster.length === 0 ? (
         <p className="rounded-[12px] border border-line bg-canvas px-4 py-6 text-center text-[13px] text-ink-soft">
-          {total === 0
-            ? 'No students are in the SDC Clients group.'
-            : 'There is nothing on this page. Go back to the first one.'}
+          {total > 0
+            ? 'There is nothing on this page. Go back to the first one.'
+            : search !== ''
+              ? `No student matches "${search}".`
+              : view === 'linked'
+                ? 'No parent has been linked yet. Link one and it will appear here.'
+                : view === 'attention'
+                  ? 'Every student has a parent linked. Nothing needs attention.'
+                  : 'No students are in the SDC Clients group.'}
         </p>
       ) : (
-        <MappingTable roster={roster} options={options} />
+        <MappingTable roster={roster} options={options} view={view} />
       )}
 
-      <Pager page={page} total={total} window={window} hideWhenSingle={total <= PAGE_SIZE} />
+      <Pager
+        page={page}
+        view={view}
+        search={search}
+        total={total}
+        window={window}
+        hideWhenSingle={total <= PAGE_SIZE}
+      />
     </Card>
   );
 }

@@ -34,9 +34,107 @@ export interface RosterRow {
   readonly mapped_at: string | null;
   /** Decided by `signoff_admin_roster()` (0078), not here — see `RowState`. */
   readonly state: RowState;
-  /** The whole roster, not this page: a window function, run before the LIMIT. */
-  readonly total_count: number;
+}
+
+/**
+ * How many students the search leaves, split by whether they are ready.
+ *
+ * SEPARATE FROM `RosterRow` since 0082, and that separation is the whole point.
+ * These three used to be columns on every roster row, read off the first one —
+ * so a view matching no students returned no rows, and every total on the page
+ * fell back to zero. An admin who removed their only link was told the studio
+ * had 0 students and 0 needing attention, when it had 216 of each.
+ *
+ * A number describing the whole roster cannot travel on a row from one page of
+ * one view of it. `signoff_admin_roster_counts` always returns exactly one row,
+ * so zero now means zero rather than "the query discarded this".
+ */
+export interface RosterCounts {
+  readonly all_count: number;
   readonly attention_count: number;
+  readonly linked_count: number;
+}
+
+/**
+ * A row the admin has just saved, held in place in a view it no longer belongs
+ * to, with the position it occupied when they saved.
+ */
+export interface PinnedRow {
+  readonly row: RosterRow;
+  readonly index: number;
+}
+
+/**
+ * The roster to render, with a just-saved row kept where it was.
+ *
+ * WHY THIS EXISTS. Linking a parent from "Needs attention" makes the student
+ * ready, so the next render of that view correctly does not contain them — the
+ * row vanishes from under the admin mid-confirmation, taking the open panel
+ * with it. In a 216-student backfill that is the moment the work disappears,
+ * and the scroll position with it.
+ *
+ * So the row stays until the admin closes it. The row held here is the one the
+ * SAVE ENDPOINT returned, read back through `signoff_admin_roster` — not one
+ * assembled here. Deciding client-side that a saved mapping means "ready" would
+ * copy the definition of `state` out of SQL (0078, 0082) into TypeScript, where
+ * it would be wrong for the case it exists for: a parent whose profile carries
+ * no email is `unreachable`, and looks identical from the portal.
+ *
+ * The pin outlives one refresh, not the session: closing the panel, or opening
+ * another student, drops it and the row leaves.
+ */
+export function withPinnedRow(
+  roster: readonly RosterRow[],
+  pinned: PinnedRow | null,
+): readonly RosterRow[] {
+  if (pinned === null) return roster;
+
+  const at = roster.findIndex((r) => r.uid === pinned.row.uid);
+
+  // Still in this view — the save did not move it (a change of relationship
+  // type, say, or an unreachable parent that leaves it needing attention).
+  // Substituted rather than left alone so the row shows the saved result.
+  if (at !== -1) {
+    const next = roster.slice();
+    next[at] = pinned.row;
+    return next;
+  }
+
+  // Gone from this view: put it back where it was.
+  //
+  // No upper clamp. The list it returns to is one row shorter than the one it
+  // left, so the last row of a page saves at an index past the end — and
+  // `splice` already appends in that case. A `Math.min` here read as prudent
+  // and changed nothing, which a mutation proved by surviving its removal.
+  //
+  // The lower guard is real: a negative index makes `splice` count back from
+  // the end and insert the row somewhere arbitrary.
+  const next = roster.slice();
+  next.splice(Math.max(0, pinned.index), 0, pinned.row);
+  return next;
+}
+
+/**
+ * How many students the view the admin is standing on contains — the number
+ * that pages it.
+ *
+ * CHOSEN HERE RATHER THAN ASKED OF THE DATABASE. `all`, `attention` and
+ * `linked` are all three of the counts, so a `p_filter` argument on the counts
+ * function would be the view logic written a second time, in a second place,
+ * free to disagree with the roster's own `WHERE`. One definition, in SQL;
+ * one selection, here.
+ *
+ * Counts arrive from PostgREST as `bigint`, which can come back as a string —
+ * hence `Number()` at the boundary rather than trusting the shape.
+ */
+export function totalForView(view: RosterView, counts: RosterCounts | undefined): number {
+  const all = Number(counts?.all_count ?? 0);
+  const attention = Number(counts?.attention_count ?? 0);
+  const linked = Number(counts?.linked_count ?? 0);
+
+  if (view === 'attention') return attention;
+  if (view === 'linked') return linked;
+  return all;
 }
 
 /**
@@ -241,4 +339,61 @@ export function pageWindow(
     hasPrevious: page > 1,
     hasNext: page < lastPage,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Views
+// ---------------------------------------------------------------------------
+
+/**
+ * Which slice of the roster the admin is looking at.
+ *
+ * `attention` is the working view during a backfill; `linked` is where you
+ * check what you just did, which the sort otherwise hides at the far end of the
+ * list; `all` is both, and stays the default so a bare /admin behaves as it
+ * always has.
+ */
+export type RosterView = 'all' | 'attention' | 'linked';
+
+const VIEWS: ReadonlyArray<RosterView> = ['all', 'attention', 'linked'];
+
+/**
+ * The view out of the URL.
+ *
+ * An unrecognised value falls back to `all`, matching what the database does
+ * with an unknown filter. The two must agree: if this sent `attention` where
+ * SQL understood `all`, the tab would highlight one thing and the table show
+ * another, and nothing would look broken enough to investigate.
+ */
+export function parseView(raw: string | string[] | undefined): RosterView {
+  const value = (Array.isArray(raw) ? raw[0] : raw)?.trim().toLowerCase();
+  return VIEWS.includes(value as RosterView) ? (value as RosterView) : 'all';
+}
+
+/**
+ * A link to one page of one view.
+ *
+ * Both live in the query string, so every link has to carry both - a pager that
+ * dropped the view would quietly move the admin from "Needs attention" back to
+ * "All" on the second page, which reads as rows appearing out of nowhere.
+ *
+ * `all` and page 1 are left out rather than spelled out, so the common link is
+ * just `/admin` and the URL says only what differs from the default.
+ */
+export function rosterHref(view: RosterView, page: number, search = ''): string {
+  const params = new URLSearchParams();
+  if (view !== 'all') params.set('view', view);
+  if (page > 1) params.set('page', String(page));
+  // The search is carried like the view: a pager that dropped it would silently
+  // widen the list back to every student on page two.
+  const q = search.trim();
+  if (q !== '') params.set('q', q);
+  const query = params.toString();
+  return query === '' ? '/admin' : `/admin?${query}`;
+}
+
+/** The search text out of the URL, trimmed. Any shape of absent means empty. */
+export function parseSearch(raw: string | string[] | undefined): string {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return (value ?? '').trim();
 }

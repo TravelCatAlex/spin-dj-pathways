@@ -1,10 +1,22 @@
-'use client';
+"use client";
 
-import { useRouter } from 'next/navigation';
-import { Fragment, useState } from 'react';
+import { useRouter } from "next/navigation";
+import { Fragment, useState } from "react";
 
-import type { RelationshipOption, RosterRow, RowState } from '../lib/signoff-mapping';
-import { fiSummary, relationshipLabel, saveWarning, wlProfileUrl } from '../lib/signoff-mapping';
+import type {
+  PinnedRow,
+  RelationshipOption,
+  RosterRow,
+  RosterView,
+  RowState,
+} from "../lib/signoff-mapping";
+import {
+  fiSummary,
+  relationshipLabel,
+  saveWarning,
+  withPinnedRow,
+  wlProfileUrl,
+} from "../lib/signoff-mapping";
 
 /**
  * The list, and the form for one row.
@@ -24,6 +36,8 @@ import { fiSummary, relationshipLabel, saveWarning, wlProfileUrl } from '../lib/
 interface Props {
   readonly roster: readonly RosterRow[];
   readonly options: readonly RelationshipOption[];
+  /** Which view the admin is standing on — it decides whether State is shown. */
+  readonly view: RosterView;
 }
 
 interface Candidate {
@@ -38,30 +52,59 @@ interface Candidate {
  * admin scanning 216 rows reads the badge; anyone who cannot tell these colours
  * apart reads exactly the same words.
  */
-const STATE: Readonly<Record<RowState, { label: string; className: string }>> = {
-  unmapped: {
-    label: 'No parent recorded',
-    className: 'bg-amber-50 text-amber-800',
-  },
-  held: {
-    label: 'Cannot sign — held',
-    className: 'bg-red-50 text-red-700',
-  },
-  unreachable: {
-    label: 'No email — held',
-    className: 'bg-red-50 text-red-700',
-  },
-  ready: {
-    label: 'Ready',
-    className: 'bg-green-50 text-green-700',
-  },
-};
+const STATE: Readonly<Record<RowState, { label: string; className: string }>> =
+  {
+    unmapped: {
+      label: "No parent recorded",
+      className: "bg-amber-50 text-amber-800",
+    },
+    held: {
+      label: "Cannot sign — held",
+      className: "bg-red-50 text-red-700",
+    },
+    unreachable: {
+      label: "No email — held",
+      className: "bg-red-50 text-red-700",
+    },
+    ready: {
+      label: "Ready",
+      className: "bg-green-50 text-green-700",
+    },
+  };
 
-const CELL = 'px-3 py-2.5 align-top text-[13px]';
+const CELL = "px-3 py-2.5 align-top text-[13px]";
 
-export default function MappingTable({ roster, options }: Props) {
+export default function MappingTable({ roster, options, view }: Props) {
   const router = useRouter();
   const [openUid, setOpenUid] = useState<string | null>(null);
+
+  /*
+   * NO "State" COLUMN ON THE LINKED TAB. Every row there is ready - that is what
+   * the tab selects for - so the column restated the tab 25 times down the page
+   * and told the admin nothing they had not already clicked.
+   *
+   * The whole column goes, not just the badge: a "State" header standing over a
+   * column of empty cells reads as data that failed to load.
+   *
+   * The one row there that is NOT ready is a link the admin has just removed,
+   * pinned in place until they close it (withPinnedRow). It keeps its badge, so
+   * the exception is the only thing the column ever says here.
+   */
+  const stateColumn = view !== 'linked';
+
+  // A row the admin has just saved, kept in place even once the current view
+  // stops containing it. See withPinnedRow for why.
+  const [pinned, setPinned] = useState<PinnedRow | null>(null);
+
+  // Closing, or turning to another student, releases the pin - and that is the
+  // moment the row leaves the view. One pin at a time, so the list never holds
+  // two rows that the query no longer returns.
+  function openRow(uid: string | null) {
+    setPinned(null);
+    setOpenUid(uid);
+  }
+
+  const rows = withPinnedRow(roster, pinned);
 
   return (
     <div className="overflow-hidden rounded-[16px] border border-line bg-surface shadow-sm">
@@ -77,14 +120,16 @@ export default function MappingTable({ roster, options }: Props) {
             <th scope="col" className={`${CELL} font-semibold text-ink-soft`}>
               Parent
             </th>
-            <th scope="col" className={`${CELL} font-semibold text-ink-soft`}>
-              State
-            </th>
+            {stateColumn ? (
+              <th scope="col" className={`${CELL} font-semibold text-ink-soft`}>
+                State
+              </th>
+            ) : null}
             <th scope="col" className={`${CELL} font-semibold text-ink-soft`} />
           </tr>
         </thead>
         <tbody>
-          {roster.map((row) => {
+          {rows.map((row, index) => {
             // Decided by signoff_admin_roster() (0078), so the badge and the
             // count above the table can never disagree.
             const state = row.state;
@@ -92,15 +137,19 @@ export default function MappingTable({ roster, options }: Props) {
             return (
               <Fragment key={row.uid}>
                 <tr
-                  className={`border-b border-line ${open ? 'bg-purple-50/40' : 'hover:bg-canvas'}`}
+                  className={`border-b border-line ${open ? "bg-purple-50/40" : "hover:bg-canvas"}`}
                 >
                   <td className={CELL}>
                     <span className="font-semibold text-ink">
-                      {row.student_name || '(no name)'}
+                      {row.student_name || "(no name)"}
                     </span>
-                    <span className="ml-2 text-[11px] text-muted">{row.uid}</span>
+                    <span className="ml-2 text-[11px] text-muted">
+                      {row.uid}
+                    </span>
                   </td>
-                  <td className={`${CELL} text-ink-soft`}>{fiSummary(row.fi_titles)}</td>
+                  <td className={`${CELL} text-ink-soft`}>
+                    {fiSummary(row.fi_titles)}
+                  </td>
                   <td className={CELL}>
                     {row.relationship_type === null ? (
                       <span className="text-muted">&mdash;</span>
@@ -115,7 +164,9 @@ export default function MappingTable({ roster, options }: Props) {
                           to link to.
                         */}
                         {row.parent_uid === null ? (
-                          <span className="text-ink">{row.parent_name || '(typed address)'}</span>
+                          <span className="text-ink">
+                            {row.parent_name || "(typed address)"}
+                          </span>
                         ) : (
                           <a
                             href={wlProfileUrl(row.parent_uid)}
@@ -123,33 +174,45 @@ export default function MappingTable({ roster, options }: Props) {
                             rel="noreferrer noopener"
                             className="font-semibold text-purple hover:underline"
                           >
-                            {row.parent_name || '(no name)'}
+                            {row.parent_name || "(no name)"}
                           </a>
                         )}
                         <span className="text-muted">
-                          {' '}
+                          {" "}
                           &middot; {relationshipLabel(row.relationship_type)}
                         </span>
                         <br />
                         <span
                           className={
                             row.parent_email === null
-                              ? 'text-[12px] text-red-700'
-                              : 'text-[12px] text-muted'
+                              ? "text-[12px] text-red-700"
+                              : "text-[12px] text-muted"
                           }
                         >
-                          {row.parent_email ?? 'no email on their profile'}
+                          {row.parent_email ?? "no email on their profile"}
                         </span>
                       </>
                     )}
                   </td>
-                  <td className={CELL}>
-                    <span
-                      className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${STATE[state].className}`}
-                    >
-                      {STATE[state].label}
-                    </span>
-                  </td>
+                  {/*
+                    Tied to the header, not to the row's own state. Showing a
+                    badge here for the one pinned exception would give that row a
+                    cell the header does not have, and every cell after it would
+                    sit under the wrong column.
+
+                    A link just removed still reads plainly without it: the
+                    Parent column falls back to an em dash and the panel below
+                    says so.
+                  */}
+                  {stateColumn ? (
+                    <td className={CELL}>
+                      <span
+                        className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${STATE[state].className}`}
+                      >
+                        {STATE[state].label}
+                      </span>
+                    </td>
+                  ) : null}
                   <td className={`${CELL} whitespace-nowrap text-right`}>
                     {/* The one place this portal points at WellnessLiving. A link
                         for a human to click: nothing is sent, nothing read back. */}
@@ -163,7 +226,7 @@ export default function MappingTable({ roster, options }: Props) {
                     </a>
                     <button
                       type="button"
-                      onClick={() => setOpenUid(open ? null : row.uid)}
+                      onClick={() => openRow(open ? null : row.uid)}
                       className="rounded-[10px] border border-line bg-surface px-3 py-1.5 text-[12px] font-semibold text-purple shadow-sm transition hover:border-purple"
                     >
                       {/*
@@ -173,21 +236,31 @@ export default function MappingTable({ roster, options }: Props) {
                         somebody to look for a "new parent" form that does not
                         exist, and should not.
                       */}
-                      {open ? 'Close' : row.relationship_type === null ? 'Link parent' : 'Change link'}
+                      {open
+                        ? "Close"
+                        : row.relationship_type === null
+                          ? "Link parent"
+                          : "Change link"}
                     </button>
                   </td>
                 </tr>
 
                 {open ? (
                   <tr className="border-b border-line bg-purple-50/40">
-                    <td colSpan={5} className="px-3 pb-4 pt-1">
+                    {/* Follows the header: four columns on the Linked tab, five
+                        elsewhere. A fixed 5 would stretch the panel past the
+                        table's last column. */}
+                    <td colSpan={stateColumn ? 5 : 4} className="px-3 pb-4 pt-1">
                       <MappingForm
                         row={row}
                         options={options}
-                        onDone={() => {
-                          setOpenUid(null);
+                        onSaved={(saved) => {
+                          // Pinned BEFORE the refresh, at the position it holds
+                          // now: the refresh is what removes it from this view,
+                          // and after it there is no index left to record.
+                          if (saved !== null) setPinned({ row: saved, index });
                           // The roster is server-rendered, so a refresh is what
-                          // makes the saved mapping appear. Re-fetching here
+                          // updates the counts and the tabs. Re-fetching here
                           // would be a second copy of the page's own query.
                           router.refresh();
                         }}
@@ -207,20 +280,29 @@ export default function MappingTable({ roster, options }: Props) {
 function MappingForm({
   row,
   options,
-  onDone,
+  onSaved,
 }: {
   row: RosterRow;
   options: readonly RelationshipOption[];
-  onDone: () => void;
+  /**
+   * Refresh the roster behind the panel, WITHOUT closing it, and hand back the
+   * student's row as the SERVER now reports it — `null` if the read-back failed,
+   * which leaves the refresh as the only update.
+   *
+   * There is no `onClose`: this form cannot collapse itself. Closing belongs to
+   * the row's own button, so there is exactly one way to do it.
+   */
+  onSaved: (saved: RosterRow | null) => void;
 }) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState("");
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [searched, setSearched] = useState(false);
-  const [lastQuery, setLastQuery] = useState('');
+  const [lastQuery, setLastQuery] = useState("");
   const [chosen, setChosen] = useState<Candidate | null>(null);
-  const [type, setType] = useState<string>(row.relationship_type ?? 'parent');
+  const [type, setType] = useState<string>(row.relationship_type ?? "parent");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
 
   const warning = saveWarning(type, options);
 
@@ -234,16 +316,19 @@ function MappingForm({
     if (query.trim().length < 2) {
       setCandidates([]);
       setSearched(false);
-      setError('Type at least two characters of the parent’s name or email.');
+      setError("Type at least two characters of the parent’s name or email.");
       return;
     }
 
     const response = await fetch(
       `/api/v1/admin/parent-search?q=${encodeURIComponent(query.trim())}`,
     );
-    const body = (await response.json()) as { people?: Candidate[]; error?: { message: string } };
+    const body = (await response.json()) as {
+      people?: Candidate[];
+      error?: { message: string };
+    };
     if (!response.ok) {
-      setError(body.error?.message ?? 'The search failed.');
+      setError(body.error?.message ?? "The search failed.");
       return;
     }
     setCandidates(body.people ?? []);
@@ -253,23 +338,42 @@ function MappingForm({
 
   async function save() {
     if (chosen === null) {
-      setError('Choose the parent first.');
+      setError("Choose the parent first.");
       return;
     }
     setBusy(true);
     setError(null);
-    const response = await fetch('/api/v1/admin/parent-mapping', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ uid: row.uid, parent_uid: chosen.uid, relationship_type: type }),
+    const response = await fetch("/api/v1/admin/parent-mapping", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        uid: row.uid,
+        parent_uid: chosen.uid,
+        relationship_type: type,
+      }),
     });
     setBusy(false);
+    const body = (await response.json()) as {
+      row?: RosterRow | null;
+      error?: { message: string };
+    };
     if (!response.ok) {
-      const body = (await response.json()) as { error?: { message: string } };
-      setError(body.error?.message ?? 'The mapping could not be saved.');
+      setError(body.error?.message ?? "The mapping could not be saved.");
       return;
     }
-    onDone();
+
+    // THE PANEL STAYS OPEN, AND SO DOES THE ROW. Closing used to be the moment
+    // the work disappeared: the student stops needing attention the instant the
+    // parent is recorded, so the next render of that view correctly does not
+    // contain them. The receipt below is the confirmation, the row is pinned at
+    // its position by the caller, and the counts update behind it.
+    setSaved(
+      `${chosen.full_name || chosen.uid} saved as ${relationshipLabel(type)}.`,
+    );
+    setCandidates([]);
+    setSearched(false);
+    setQuery("");
+    onSaved(body.row ?? null);
   }
 
   async function unmap() {
@@ -277,143 +381,216 @@ function MappingForm({
     setError(null);
     const response = await fetch(
       `/api/v1/admin/parent-mapping?uid=${encodeURIComponent(row.uid)}`,
-      { method: 'DELETE' },
+      { method: "DELETE" },
     );
     setBusy(false);
+    const body = (await response.json()) as {
+      row?: RosterRow | null;
+      error?: { message: string };
+    };
     if (!response.ok) {
-      const body = (await response.json()) as { error?: { message: string } };
-      setError(body.error?.message ?? 'The mapping could not be removed.');
+      setError(body.error?.message ?? "The mapping could not be removed.");
       return;
     }
-    onDone();
+    // Pinned for the same reason a save is: removing a link from the "Linked"
+    // view makes the student need attention again, so that view stops
+    // containing them and the row would vanish mid-confirmation.
+    setSaved("Link removed.");
+    onSaved(body.row ?? null);
   }
 
   return (
     <div className="rounded-[12px] border border-line bg-surface p-4 shadow-sm">
       <p className="mb-3 text-[13px] text-ink-soft">
-        Open <strong className="font-semibold text-ink">{row.student_name || row.uid}</strong>
-        &rsquo;s WellnessLiving profile, read the Relationships section, then find that
-        same person here.
+        Open{" "}
+        <strong className="font-semibold text-ink">
+          {row.student_name || row.uid}
+        </strong>
+        &rsquo;s WellnessLiving profile, read the Relationships section, then
+        find that same person here.
       </p>
 
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="min-w-[260px] flex-1">
+      {/*
+        TWO COLUMNS ACROSS THE FULL WIDTH, 2:1. The first version stretched the
+        name field the whole way with the button at the far edge and the
+        relationship underneath - the eye travelled the screen and back for one
+        short task. The second huddled both at fixed widths on the left and left
+        half the card empty. This shares the width instead: the name field takes
+        twice the relationship because a name is longer than a word from a list,
+        and the Search button sits INSIDE the name column, next to the thing it
+        searches, rather than being a third column of its own.
+
+        Both collapse to full width under ~620px (flex-wrap plus the min-widths),
+        which is where two columns stop being readable.
+      */}
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="min-w-[260px] flex-[2]">
           <label
             htmlFor={`q-${row.uid}`}
             className="mb-1 block text-[12px] font-semibold text-ink-soft"
           >
             Parent&rsquo;s name or email
           </label>
-          <input
-            id={`q-${row.uid}`}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                void search();
-              }
-            }}
-            placeholder="Name, email address, or a WellnessLiving uid"
-            className="w-full rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-purple"
-          />
+          <div className="flex gap-2">
+            <input
+              id={`q-${row.uid}`}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void search();
+                }
+              }}
+              placeholder="Name, email address, or a WellnessLiving uid"
+              className="min-w-0 flex-1 rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-purple"
+            />
+            <button
+              type="button"
+              onClick={() => void search()}
+              className="shrink-0 rounded-[10px] border border-line bg-surface px-4 py-2 text-[13px] font-semibold text-purple shadow-sm transition hover:border-purple"
+            >
+              Search
+            </button>
+          </div>
+
+          {/*
+            THE RESULTS BELONG TO THE FIELD THAT PRODUCED THEM, so they sit
+            inside this column and end where the Search button ends. Spanning
+            the whole card put a list of people underneath the relationship
+            dropdown, which reads as though the two are related - and the
+            dropdown applies to whichever person you pick, not to the list.
+          */}
+          {searched && candidates.length === 0 ? (
+            <p className="mt-3 text-[13px] text-ink-soft">
+              Nobody matched &ldquo;{lastQuery}&rdquo;. Try their email address, or
+              the uid from their WellnessLiving profile. The parent must already be
+              a WellnessLiving client &mdash; if they are not, there is nobody here
+              to point at.
+            </p>
+          ) : null}
+
+          {candidates.length > 0 ? (
+            <ul className="mt-3 max-h-56 divide-y divide-line overflow-y-auto rounded-[10px] border border-line">
+              {candidates.map((c) => (
+                <li key={c.uid} className="flex items-start gap-2 hover:bg-canvas">
+                  <label className="flex flex-1 cursor-pointer items-start gap-2 px-3 py-2">
+                    <input
+                      type="radio"
+                      name={`parent-${row.uid}`}
+                      checked={chosen?.uid === c.uid}
+                      onChange={() => setChosen(c)}
+                      className="mt-1"
+                    />
+                    <span className="text-[13px]">
+                      <span className="font-semibold text-ink">
+                        {c.full_name || "(no name)"}
+                      </span>
+                      <span className="ml-2 text-[11px] text-muted">{c.uid}</span>
+                      <br />
+                      {/* The address is shown BEFORE saving on purpose: a parent whose
+                          profile carries no email produces a mapping that looks done
+                          and sends nothing. Better found here than at month end. */}
+                      <span
+                        className={c.email === null ? "text-red-700" : "text-muted"}
+                      >
+                        {c.email ??
+                          "no email on this profile — lessons would still be held"}
+                      </span>
+                    </span>
+                  </label>
+
+                  {/*
+                    OUTSIDE the label, deliberately. Inside it, clicking the link
+                    would also tick the radio - selecting a person as a side effect
+                    of going to check whether they are the right one, which is the
+                    opposite of what this link is for.
+
+                    And it is the whole point of the link: a search for a common
+                    surname returns several people, and the only way to tell which
+                    is this student's parent is to read the Relationships section on
+                    each profile. Confirming that AFTER saving means a form may
+                    already have gone to the wrong household.
+                  */}
+                  <a
+                    href={wlProfileUrl(c.uid)}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="shrink-0 px-3 py-2 text-[12px] font-semibold text-purple hover:underline"
+                  >
+                    WL profile
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
-        <button
-          type="button"
-          onClick={() => void search()}
-          className="rounded-[10px] border border-line bg-surface px-4 py-2 text-[13px] font-semibold text-purple shadow-sm transition hover:border-purple"
-        >
-          Search
-        </button>
+
+        <div className="min-w-[200px] flex-1">
+          <label
+            htmlFor={`type-${row.uid}`}
+            className="mb-1 block text-[12px] font-semibold text-ink-soft"
+          >
+            Relationship in WellnessLiving
+          </label>
+          {/*
+            MADE TO MATCH THE NAME FIELD. The classes were already the input's,
+            but a browser draws a <select> with its own chrome on top - its own
+            arrow, its own metrics - so the two sat side by side looking like
+            controls from different forms. `appearance-none` takes that off and
+            the chevron below is drawn here, which is the only way to get a
+            select and an input to agree.
+
+            `pr-9` keeps the text clear of the chevron; without it a long label
+            runs underneath it.
+
+            THE OPEN LIST IS STILL THE OPERATING SYSTEM'S and cannot be styled -
+            that would mean replacing the select with a custom listbox, and
+            giving up the keyboard behaviour, type-to-select and screen-reader
+            support that comes free with the real element. Not worth it for a
+            list of ten words.
+          */}
+          <div className="relative">
+            <select
+              id={`type-${row.uid}`}
+              value={type}
+              onChange={(e) => setType(e.target.value)}
+              className="w-full appearance-none rounded-[10px] border border-line bg-surface px-3 py-2 pr-9 text-[13px] text-ink outline-none focus:border-purple"
+            >
+              {options.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {relationshipLabel(o.value)}
+                  {o.can_sign ? "" : " — cannot sign"}
+                </option>
+              ))}
+            </select>
+            {/* pointer-events-none so a click on the chevron still opens the
+                select underneath it, as it would on the native control. */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              fill="none"
+              className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft"
+            >
+              <path
+                d="M6 8l4 4 4-4"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+        </div>
       </div>
 
-      {searched && candidates.length === 0 ? (
-        <p className="mt-3 text-[13px] text-ink-soft">
-          Nobody matched &ldquo;{lastQuery}&rdquo;. Try their email address, or the uid from
-          their WellnessLiving profile. The parent must already be a WellnessLiving
-          client &mdash; if they are not, there is nobody here to point at.
-        </p>
-      ) : null}
-
-      {candidates.length > 0 ? (
-        <ul className="mt-3 max-h-56 divide-y divide-line overflow-y-auto rounded-[10px] border border-line">
-          {candidates.map((c) => (
-            <li key={c.uid} className="flex items-start gap-2 hover:bg-canvas">
-              <label className="flex flex-1 cursor-pointer items-start gap-2 px-3 py-2">
-                <input
-                  type="radio"
-                  name={`parent-${row.uid}`}
-                  checked={chosen?.uid === c.uid}
-                  onChange={() => setChosen(c)}
-                  className="mt-1"
-                />
-                <span className="text-[13px]">
-                  <span className="font-semibold text-ink">{c.full_name || '(no name)'}</span>
-                  <span className="ml-2 text-[11px] text-muted">{c.uid}</span>
-                  <br />
-                  {/* The address is shown BEFORE saving on purpose: a parent whose
-                      profile carries no email produces a mapping that looks done
-                      and sends nothing. Better found here than at month end. */}
-                  <span className={c.email === null ? 'text-red-700' : 'text-muted'}>
-                    {c.email ?? 'no email on this profile — lessons would still be held'}
-                  </span>
-                </span>
-              </label>
-
-              {/*
-                OUTSIDE the label, deliberately. Inside it, clicking the link
-                would also tick the radio - selecting a person as a side effect
-                of going to check whether they are the right one, which is the
-                opposite of what this link is for.
-
-                And it is the whole point of the link: a search for a common
-                surname returns several people, and the only way to tell which
-                is this student's parent is to read the Relationships section on
-                each profile. Confirming that AFTER saving means a form may
-                already have gone to the wrong household.
-              */}
-              <a
-                href={wlProfileUrl(c.uid)}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="shrink-0 px-3 py-2 text-[12px] font-semibold text-purple hover:underline"
-              >
-                WL profile
-              </a>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      <div className="mt-4 max-w-xs">
-        <label
-          htmlFor={`type-${row.uid}`}
-          className="mb-1 block text-[12px] font-semibold text-ink-soft"
-        >
-          Relationship, as WellnessLiving shows it
-        </label>
-        <select
-          id={`type-${row.uid}`}
-          value={type}
-          onChange={(e) => setType(e.target.value)}
-          className="w-full rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-purple"
-        >
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {relationshipLabel(o.value)}
-              {o.can_sign ? '' : ' — cannot sign'}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {warning.level !== 'none' ? (
+      {warning.level !== "none" ? (
         <p
           role="alert"
           className={
-            warning.level === 'wrong-direction'
-              ? 'mt-3 rounded-[10px] border border-red-200 bg-red-50 px-3 py-2.5 text-[13px] font-semibold leading-relaxed text-red-800'
-              : 'mt-3 rounded-[10px] border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] leading-relaxed text-amber-900'
+            warning.level === "wrong-direction"
+              ? "mt-3 rounded-[10px] border border-red-200 bg-red-50 px-3 py-2.5 text-[13px] font-semibold leading-relaxed text-red-800"
+              : "mt-3 rounded-[10px] border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] leading-relaxed text-amber-900"
           }
         >
           {warning.text}
@@ -429,6 +606,15 @@ function MappingForm({
         </p>
       ) : null}
 
+      {saved !== null ? (
+        <p
+          role="status"
+          className="mt-3 rounded-[10px] border border-green-200 bg-green-50 px-3 py-2.5 text-[13px] font-semibold text-green-800"
+        >
+          {saved}
+        </p>
+      ) : null}
+
       <div className="mt-4 flex gap-2">
         <button
           type="button"
@@ -436,7 +622,7 @@ function MappingForm({
           disabled={busy}
           className="rounded-[10px] bg-purple px-4 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-purple-600 disabled:opacity-50"
         >
-          {busy ? 'Saving…' : 'Save link'}
+          {busy ? "Saving…" : "Save link"}
         </button>
         {row.relationship_type !== null ? (
           <button
@@ -448,6 +634,14 @@ function MappingForm({
             Remove link
           </button>
         ) : null}
+        {/*
+          NO "Done" HERE. There was one, and it only collapsed the panel - the
+          same thing the row's own Close does. Two controls for one action, and
+          the redundant one sat beside "Save link" where its name implied it
+          saved: a click meant as "I am finished" would have discarded an
+          unsaved selection without a word. Closing stays on the row, where it
+          is the counterpart of the "Link parent" that opened it.
+        */}
       </div>
     </div>
   );

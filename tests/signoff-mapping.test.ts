@@ -5,10 +5,17 @@ import {
   fiSummary,
   pageWindow,
   parsePage,
+  parseSearch,
+  parseView,
   relationshipLabel,
+  rosterHref,
   saveWarning,
+  totalForView,
+  withPinnedRow,
   wlProfileUrl,
   type RelationshipOption,
+  type RosterCounts,
+  type RosterRow,
 } from '../app/lib/signoff-mapping';
 import {
   ADMIN_PREFIX,
@@ -269,5 +276,250 @@ describe('what the pager says', () => {
   it('treats an exact multiple as a whole last page', () => {
     expect(pageWindow(2, 25, 50, 25).hasNext).toBe(false);
     expect(pageWindow(1, 25, 50, 25).hasNext).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Views (migration 0080): a linked student has to be findable again
+// ---------------------------------------------------------------------------
+
+describe('which view the URL asks for', () => {
+  it('reads the three it knows', () => {
+    expect(parseView('all')).toBe('all');
+    expect(parseView('attention')).toBe('attention');
+    expect(parseView('linked')).toBe('linked');
+  });
+
+  it('is forgiving about case and spacing', () => {
+    expect(parseView(' LINKED ')).toBe('linked');
+  });
+
+  // The database does the same with an unknown filter, and the two must agree:
+  // if this said `attention` where SQL understood `all`, the tab would
+  // highlight one thing and the table show another, and nothing would look
+  // broken enough to investigate.
+  it.each([['nonsense'], [''], [undefined], ['ready'], ['held']])(
+    'falls back to all for %o',
+    (raw) => {
+      expect(parseView(raw)).toBe('all');
+    },
+  );
+
+  it('takes the first value when the parameter is repeated', () => {
+    expect(parseView(['linked', 'attention'])).toBe('linked');
+  });
+});
+
+describe('links back into the roster', () => {
+  // The common link is the bare one. Spelling out the defaults would make
+  // /admin and /admin?view=all&page=1 two URLs for one screen.
+  it('says only what differs from the default', () => {
+    expect(rosterHref('all', 1)).toBe('/admin');
+  });
+
+  it('carries the view on its own', () => {
+    expect(rosterHref('linked', 1)).toBe('/admin?view=linked');
+  });
+
+  it('carries the page on its own', () => {
+    expect(rosterHref('all', 3)).toBe('/admin?page=3');
+  });
+
+  // The one that matters: a pager that dropped the view would quietly move the
+  // admin from "Needs attention" back to "All" on page two, which reads as rows
+  // appearing out of nowhere.
+  it('carries both together', () => {
+    expect(rosterHref('attention', 4)).toBe('/admin?view=attention&page=4');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Searching the roster (migration 0081)
+// ---------------------------------------------------------------------------
+
+describe('the student search out of the URL', () => {
+  it('reads and trims a query', () => {
+    expect(parseSearch('  Deegan ')).toBe('Deegan');
+    expect(parseSearch('36453866')).toBe('36453866');
+  });
+
+  it('treats every shape of absent as no search', () => {
+    expect(parseSearch(undefined)).toBe('');
+    expect(parseSearch('')).toBe('');
+    expect(parseSearch('   ')).toBe('');
+  });
+
+  it('takes the first value when the parameter is repeated', () => {
+    expect(parseSearch(['Cato', 'Chan'])).toBe('Cato');
+  });
+});
+
+describe('links carry the search as well as the view and page', () => {
+  it('leaves an empty search out of the URL', () => {
+    expect(rosterHref('all', 1, '')).toBe('/admin');
+    expect(rosterHref('all', 1, '   ')).toBe('/admin');
+  });
+
+  it('carries a search on its own', () => {
+    expect(rosterHref('all', 1, 'Deegan')).toBe('/admin?q=Deegan');
+  });
+
+  // The one that matters: a pager that dropped the search would silently widen
+  // the list back to every student on page two, which reads as rows appearing
+  // from nowhere.
+  it('carries all three together', () => {
+    expect(rosterHref('attention', 3, 'Chan')).toBe('/admin?view=attention&page=3&q=Chan');
+  });
+
+  it('encodes a search that would otherwise break the query string', () => {
+    expect(rosterHref('all', 1, 'a&b=c')).toBe('/admin?q=a%26b%3Dc');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Which count pages the view (migration 0082)
+//
+// THE BUG THIS REPLACES. The counts used to be columns on every roster row, so
+// the page read them off `roster[0]`. A view matching no students returns no
+// rows, and every total then fell back to zero: an admin who removed their only
+// parent link was told the studio had 0 students and 0 needing attention, when
+// it had 216 of each. The counts now come from their own query, which always
+// returns one row.
+// ---------------------------------------------------------------------------
+
+const counts = (all: number, attention: number, linked: number): RosterCounts => ({
+  all_count: all,
+  attention_count: attention,
+  linked_count: linked,
+});
+
+describe('the count that pages the current view', () => {
+  it('takes the whole search for All, and each part for its own tab', () => {
+    const c = counts(216, 215, 1);
+    expect(totalForView('all', c)).toBe(216);
+    expect(totalForView('attention', c)).toBe(215);
+    expect(totalForView('linked', c)).toBe(1);
+  });
+
+  // The exact report: the only link is removed while standing on "Linked".
+  // "Linked" is genuinely empty, and that must not make the other two empty.
+  it('reports an empty view as empty WITHOUT emptying the roster', () => {
+    const afterRemovingTheOnlyLink = counts(216, 216, 0);
+    expect(totalForView('linked', afterRemovingTheOnlyLink)).toBe(0);
+    expect(totalForView('attention', afterRemovingTheOnlyLink)).toBe(216);
+    expect(totalForView('all', afterRemovingTheOnlyLink)).toBe(216);
+  });
+
+  it('reports a search that matched nobody as zero in every view', () => {
+    const noMatches = counts(0, 0, 0);
+    expect(totalForView('all', noMatches)).toBe(0);
+    expect(totalForView('attention', noMatches)).toBe(0);
+    expect(totalForView('linked', noMatches)).toBe(0);
+  });
+
+  // bigint over PostgREST can arrive as a string. Unconverted, '216' + 0 would
+  // concatenate and the pager would compute a nonsense number of pages.
+  it('converts counts that arrive as strings', () => {
+    const asStrings = {
+      all_count: '216',
+      attention_count: '215',
+      linked_count: '1',
+    } as unknown as RosterCounts;
+    expect(totalForView('all', asStrings)).toBe(216);
+    expect(totalForView('attention', asStrings)).toBe(215);
+  });
+
+  // A failed or absent counts read is zero, not a crash - but it is also the one
+  // case the page refuses to render, so this only guards the arithmetic.
+  it('treats a missing counts row as zero rather than throwing', () => {
+    expect(totalForView('all', undefined)).toBe(0);
+    expect(totalForView('attention', undefined)).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Keeping a just-saved row in place
+//
+// Linking a parent from "Needs attention" makes the student ready, so the next
+// render of that view correctly does not contain them - the row vanished from
+// under the admin mid-confirmation, taking the open panel and the scroll
+// position with it. Reported 2 Dec 2026, in a backfill of 216 students.
+// ---------------------------------------------------------------------------
+
+const student = (uid: string, state: RosterRow['state'] = 'unmapped'): RosterRow => ({
+  uid,
+  student_name: `Student ${uid}`,
+  fi_titles: [],
+  parent_uid: null,
+  parent_name: null,
+  parent_email: null,
+  relationship_type: null,
+  can_sign: null,
+  mapped_at: null,
+  state,
+});
+
+const uids = (rows: readonly RosterRow[]): string[] => rows.map((r) => r.uid);
+
+describe('a just-saved row holds its place', () => {
+  const roster = [student('a'), student('b'), student('c'), student('d')];
+
+  it('leaves the roster untouched when nothing is pinned', () => {
+    expect(withPinnedRow(roster, null)).toBe(roster);
+  });
+
+  // The reported case: 'b' was saved and the refreshed view no longer has it.
+  it('puts a row the view no longer returns back where it was', () => {
+    const saved = { ...student('b', 'ready'), parent_name: 'Ryan Deegan' };
+    const after = withPinnedRow(
+      [student('a'), student('c'), student('d')],
+      { row: saved, index: 1 },
+    );
+    expect(uids(after)).toEqual(['a', 'b', 'c', 'd']);
+    expect(after[1]?.state).toBe('ready');
+    expect(after[1]?.parent_name).toBe('Ryan Deegan');
+  });
+
+  it('shows the saved result for a row that is still in the view', () => {
+    const saved = { ...student('c', 'unreachable'), parent_name: 'No Email Person' };
+    const after = withPinnedRow(roster, { row: saved, index: 2 });
+    expect(uids(after)).toEqual(['a', 'b', 'c', 'd']);
+    expect(after[2]?.state).toBe('unreachable');
+    expect(after).toHaveLength(4);
+  });
+
+  // The pinned row must never appear twice: once substituted, once appended.
+  it('never duplicates the pinned row', () => {
+    const after = withPinnedRow(roster, { row: student('b', 'ready'), index: 1 });
+    expect(after.filter((r) => r.uid === 'b')).toHaveLength(1);
+  });
+
+  // The list it goes back into is one row shorter than the one it left, so the
+  // last row on a page saves to an index past the end. `splice` appends there,
+  // which is the right place for it.
+  it('appends a row whose position is past the end of the shortened list', () => {
+    const after = withPinnedRow([student('a')], { row: student('z', 'ready'), index: 9 });
+    expect(uids(after)).toEqual(['a', 'z']);
+  });
+
+  // Without the lower guard, `splice` reads a negative index as an offset from
+  // the END and drops the row in an arbitrary place rather than at the top.
+  it('puts a row with a negative position at the top, not near the end', () => {
+    const after = withPinnedRow([student('a'), student('b'), student('c')], {
+      row: student('z', 'ready'),
+      index: -2,
+    });
+    expect(uids(after)).toEqual(['z', 'a', 'b', 'c']);
+  });
+
+  it('handles the view emptying completely', () => {
+    const after = withPinnedRow([], { row: student('only', 'ready'), index: 0 });
+    expect(uids(after)).toEqual(['only']);
+  });
+
+  it('does not mutate the roster it was given', () => {
+    const original = [student('a'), student('c')];
+    withPinnedRow(original, { row: student('b', 'ready'), index: 1 });
+    expect(uids(original)).toEqual(['a', 'c']);
   });
 });

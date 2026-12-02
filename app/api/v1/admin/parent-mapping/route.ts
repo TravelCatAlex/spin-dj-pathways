@@ -28,6 +28,20 @@ import { sessionSupabase } from '../../../../lib/supabase-session';
  * `mapped_by` is read from the caller's own identity rather than taken from the
  * body. A mapping decides where a child's lesson details are emailed, so it is
  * never anonymous and never self-reported.
+ *
+ * ============ BOTH VERBS RETURN THE STUDENT'S ROSTER ROW AFTERWARDS ============
+ * So the portal can show the result in place without deciding what the result
+ * IS. A row's `state` is defined once, in SQL (0078, 0082), and the portal
+ * renders it; working out client-side that a saved mapping means "ready" would
+ * be that definition written a second time, in TypeScript, free to disagree
+ * about the case it exists for - a parent whose profile carries no email is
+ * `unreachable`, not `ready`, and looks identical from here.
+ *
+ * Read back through `signoff_admin_roster` with the uid as the search, because
+ * that function already matches an exact uid (0081) and already carries the
+ * admin gate and the one definition of state. A dedicated "one row by uid"
+ * function would have been a second copy of both.
+ * ==============================================================================
  */
 export const dynamic = 'force-dynamic';
 
@@ -88,6 +102,30 @@ function describeWriteFailure(error: { code?: string; message: string }): {
   // A check constraint - an unknown relationship type, a student named as their
   // own parent - reads perfectly well as itself.
   return { status: 400, code: 'write_failed', message: error.message };
+}
+
+/**
+ * The student's roster row as it stands now, straight from the function the
+ * page itself reads.
+ *
+ * A null return is not an error: the write succeeded either way, and the portal
+ * falls back to refreshing the page. Failing the request because the read-back
+ * failed would report a successful save as a failure, which is the one lie that
+ * costs an admin the most - they would record the parent a second time.
+ */
+async function rosterRowFor(
+  db: ReturnType<typeof sessionSupabase>['supabase'],
+  uid: string,
+): Promise<unknown | null> {
+  const { data, error } = await db.schema('public').rpc('signoff_admin_roster', {
+    p_limit: 1,
+    p_offset: 0,
+    p_filter: 'all',
+    p_search: uid,
+  });
+
+  if (error) return null;
+  return (data as unknown[] | null)?.[0] ?? null;
 }
 
 export async function PUT(request: NextRequest): Promise<NextResponse> {
@@ -208,7 +246,7 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
     );
   }
 
-  return commit(NextResponse.json({ ok: true }));
+  return commit(NextResponse.json({ ok: true, row: await rosterRowFor(db, uid) }));
 }
 
 export async function DELETE(request: NextRequest): Promise<NextResponse> {
@@ -256,5 +294,7 @@ export async function DELETE(request: NextRequest): Promise<NextResponse> {
     );
   }
 
-  return commit(NextResponse.json({ ok: true }));
+  // After a removal the student is still on the roster - unmapped now, which is
+  // a state the roster function names, so the row comes back the same way.
+  return commit(NextResponse.json({ ok: true, row: await rosterRowFor(db, uid) }));
 }

@@ -1,0 +1,60 @@
+import Link from 'next/link';
+
+import type { RosterView } from '../lib/signoff-mapping';
+import { rosterHref } from '../lib/signoff-mapping';
+
+/**
+ * The three views of the roster, with the size of each.
+ *
+ * WHY THE COUNTS ARE ON THE TABS. Without them a tab is a guess: an admin part
+ * way through a backfill wants to know how much is left and how much is done,
+ * and those two numbers are the whole status of the job. They come from the
+ * database, counted over the entire roster rather than the page (migration
+ * 0080) - a tab labelled with the size of the view you are already looking at
+ * would be plausible and useless.
+ *
+ * EVERY TAB RESETS TO PAGE 1, which is why `rosterHref` is called with 1 rather
+ * than with the current page. Page 7 of "Needs attention" has no relationship to
+ * page 7 of "Linked", and landing on an empty page after switching reads as a
+ * broken filter.
+ */
+export default function ViewTabs({
+  view,
+  attentionCount,
+  linkedCount,
+  search,
+}: {
+  view: RosterView;
+  attentionCount: number;
+  linkedCount: number;
+  search: string;
+}) {
+  const tabs: ReadonlyArray<{ id: RosterView; label: string; count: number }> = [
+    { id: 'all', label: 'All', count: attentionCount + linkedCount },
+    { id: 'attention', label: 'Needs attention', count: attentionCount },
+    { id: 'linked', label: 'Linked', count: linkedCount },
+  ];
+
+  return (
+    <nav className="flex flex-wrap gap-2" aria-label="Which students to show">
+      {tabs.map((tab) => {
+        const active = tab.id === view;
+        return (
+          <Link
+            key={tab.id}
+            href={rosterHref(tab.id, 1, search)}
+            aria-current={active ? 'page' : undefined}
+            className={
+              active
+                ? 'rounded-full bg-purple px-3.5 py-1.5 text-[12px] font-bold text-white shadow-sm'
+                : 'rounded-full border border-line bg-surface px-3.5 py-1.5 text-[12px] font-semibold text-ink-soft shadow-sm transition hover:border-purple hover:text-purple'
+            }
+          >
+            {tab.label}
+            <span className={active ? 'ml-1.5 opacity-80' : 'ml-1.5 text-muted'}>{tab.count}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
