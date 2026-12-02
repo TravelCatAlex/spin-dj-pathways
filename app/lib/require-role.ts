@@ -41,6 +41,10 @@ import type { Role } from './role';
 /**
  * A read-only Supabase client for a Server Component.
  *
+ * EXPORTED so `require-admin.ts` uses this one rather than configuring a fourth.
+ * The note below about the three clients agreeing on `db: { schema: 'app' }` is
+ * the reason: a copy is a chance for one of them to be wrong.
+ *
  * It CANNOT write cookies - `cookies().set()` throws in a Server Component, and
  * `sessionSupabase()` exists to buffer writes until a route handler has a
  * response to put them on. There is no response here. So `setAll` is a
@@ -48,7 +52,7 @@ import type { Role } from './role';
  * proxy refreshes the session on the very same navigation, which is where that
  * job belongs. Dropping it here is safe; pretending to write it would not be.
  */
-async function readOnlyClient() {
+export async function readOnlyClient() {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_ANON_KEY;
 
@@ -123,7 +127,20 @@ export async function requireRole(expected: Role): Promise<void> {
   // proxy's signed-in rule and loop, so this goes to a page outside every
   // guarded prefix that says so plainly and offers a way out. RUNBOOK §10a
   // covers the database side.
-  if (role === 'none') redirect('/unlinked');
+  //
+  // UNLESS THEY ARE AN ADMINISTRATOR. One with no WellnessLiving profile
+  // (migration 0077) has no role by design, and `/unlinked` would tell the
+  // person who administers the studio that they are not linked to anybody.
+  // Checked only in this branch: an admin who also holds a role is sent to that
+  // role's home by the line below, which is where they work.
+  if (role === 'none') {
+    // Imported here rather than at the top because `require-admin` imports this
+    // file: a static import would be a cycle, and a cycle that only bites when
+    // the module graph is evaluated in a particular order is not worth having
+    // for one branch that rarely runs.
+    const { currentIsAdmin } = await import('./require-admin');
+    redirect((await currentIsAdmin()) ? '/admin' : '/unlinked');
+  }
 
   redirect(homeFor(role));
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-import { homeFor } from '../../../lib/role';
+import { landingFor } from '../../../lib/role';
 import type { Role } from '../../../lib/role';
 import { sessionSupabase } from '../../../lib/supabase-session';
 
@@ -39,6 +39,8 @@ interface IdentityRow {
   id: string;
   student_id: string | null;
   teacher_id: string | null;
+  is_admin: boolean | null;
+  admin_name: string | null;
 }
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
@@ -75,7 +77,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   // second opinion about who the caller is.
   const { data: rows, error: queryError } = await db
     .from('identity')
-    .select('id, student_id, teacher_id')
+    .select('id, student_id, teacher_id, is_admin, admin_name')
     .limit(1);
 
   if (queryError) {
@@ -113,5 +115,39 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         ? 'student'
         : 'none';
 
-  return commit(NextResponse.json({ role, home: homeFor(role) }));
+  // `home` is where this person starts, which is not the same question as what
+  // their role is. An administrator with no WellnessLiving profile (migration
+  // 0077) has no role at all, and `homeFor` would send them to `/login`.
+  //
+  // `is_admin` is returned so the browser can show a link to `/admin`. Like
+  // `role`, it decides what to RENDER and protects nothing: 0075's policies and
+  // 0076's functions refuse a forged answer, which is why the wrong one here is
+  // an ugly page rather than a leak.
+  const isAdmin = identity.is_admin === true;
+
+  // The name the shell greets them by.
+  //
+  // READ FROM THEIR OWN ROLE ROW, through their own session: `student_self_select`
+  // and `teacher_self_select` each return exactly one row - theirs - so there is
+  // no filter here to get wrong. An administrator with no WellnessLiving profile
+  // (migration 0077) has no role row at all, which is what `admin_name` is for.
+  //
+  // A NAME IS NOT A WELLNESSLIVING KEY. The rule this route states at length is
+  // that `uid` and `k_staff` are never returned; a display name is already shown
+  // all over the student and teacher portals and is not the same fact.
+  let name = identity.admin_name ?? '';
+
+  if (name === '' && identity.teacher_id !== null) {
+    const { data } = await db.from('teacher').select('first_name, last_name').limit(1);
+    const t = (data as { first_name: string | null; last_name: string | null }[] | null)?.[0];
+    name = `${t?.first_name ?? ''} ${t?.last_name ?? ''}`.trim();
+  } else if (name === '' && identity.student_id !== null) {
+    const { data } = await db.from('student').select('first_name, last_name').limit(1);
+    const s = (data as { first_name: string | null; last_name: string | null }[] | null)?.[0];
+    name = `${s?.first_name ?? ''} ${s?.last_name ?? ''}`.trim();
+  }
+
+  return commit(
+    NextResponse.json({ role, is_admin: isAdmin, name, home: landingFor(role, isAdmin) }),
+  );
 }
