@@ -9,6 +9,7 @@ import {
   parseView,
   relationshipLabel,
   rosterHref,
+  optionStartingWith,
   saveWarning,
   totalForView,
   withPinnedRow,
@@ -521,5 +522,68 @@ describe('a just-saved row holds its place', () => {
     const original = [student('a'), student('c')];
     withPinnedRow(original, { row: student('b', 'ready'), index: 1 });
     expect(uids(original)).toEqual(['a', 'c']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Type-to-select in the relationship listbox
+//
+// The relationship picker is no longer a native <select> — a browser draws the
+// open list itself and no CSS reaches it. Type-to-select is one of the things
+// the native element gave for free and this now owns.
+// ---------------------------------------------------------------------------
+
+describe('finding an option by what was typed', () => {
+  const opts = [
+    { value: 'parent' },
+    { value: 'guardian' },
+    { value: 'spouse' },
+    { value: 'sibling' },
+    { value: 'caregiver' },
+    { value: 'care_receiver' },
+  ];
+
+  it('finds the first option starting with the letters', () => {
+    expect(optionStartingWith(opts, 'g')).toBe(1);
+    expect(optionStartingWith(opts, 'gu')).toBe(1);
+    expect(optionStartingWith(opts, 'par')).toBe(0);
+  });
+
+  it('ignores case, since nobody types a capital to search a list', () => {
+    expect(optionStartingWith(opts, 'G')).toBe(1);
+    expect(optionStartingWith(opts, 'SIB')).toBe(3);
+  });
+
+  // "s" alone reaches Spouse; a second "i" must move to Sibling rather than
+  // keep the first match that still begins with "s".
+  it('narrows as more letters arrive', () => {
+    expect(optionStartingWith(opts, 's')).toBe(2);
+    expect(optionStartingWith(opts, 'si')).toBe(3);
+  });
+
+  // Matched on the LABEL, not the stored value: `care_receiver` is shown as
+  // "Care receiver", so "care r" must find it and "care_" must not.
+  it('matches the label the admin is reading, not the stored value', () => {
+    expect(optionStartingWith(opts, 'care r')).toBe(5);
+    expect(optionStartingWith(opts, 'care_')).toBe(-1);
+  });
+
+  it('reports no match rather than guessing', () => {
+    expect(optionStartingWith(opts, 'zz')).toBe(-1);
+  });
+
+  // Matched at the START, not anywhere in the label. "Parent" contains "are"
+  // and "Guardian" contains "ard" — a substring match would jump the selection
+  // to a word the admin has not begun typing.
+  it('matches the beginning of a label, not the middle of one', () => {
+    expect(optionStartingWith(opts, 'are')).toBe(-1);
+    expect(optionStartingWith(opts, 'ard')).toBe(-1);
+    expect(optionStartingWith(opts, 'ouse')).toBe(-1);
+  });
+
+  // A stray modifier or a reset must not silently move the selection to the
+  // first option.
+  it('matches nothing on an empty string', () => {
+    expect(optionStartingWith(opts, '')).toBe(-1);
   });
 });

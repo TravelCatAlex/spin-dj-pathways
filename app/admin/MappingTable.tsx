@@ -17,6 +17,7 @@ import {
   withPinnedRow,
   wlProfileUrl,
 } from "../lib/signoff-mapping";
+import RelationshipSelect from "./RelationshipSelect";
 
 /**
  * The list, and the form for one row.
@@ -534,53 +535,23 @@ function MappingForm({
             Relationship in WellnessLiving
           </label>
           {/*
-            MADE TO MATCH THE NAME FIELD. The classes were already the input's,
-            but a browser draws a <select> with its own chrome on top - its own
-            arrow, its own metrics - so the two sat side by side looking like
-            controls from different forms. `appearance-none` takes that off and
-            the chevron below is drawn here, which is the only way to get a
-            select and an input to agree.
+            A LISTBOX, NOT A <select>. The closed control was already made to
+            match the name field, but a browser draws the OPEN list itself -
+            the operating system's highlight, corners and font - and no CSS
+            reaches it. Beside a panel of rounded borders and brand purple it
+            read as a control borrowed from another application.
 
-            `pr-9` keeps the text clear of the chevron; without it a long label
-            runs underneath it.
-
-            THE OPEN LIST IS STILL THE OPERATING SYSTEM'S and cannot be styled -
-            that would mean replacing the select with a custom listbox, and
-            giving up the keyboard behaviour, type-to-select and screen-reader
-            support that comes free with the real element. Not worth it for a
-            list of ten words.
+            RelationshipSelect implements the listbox pattern rather than an
+            approximation, so the keyboard behaviour, type-to-select and
+            screen-reader support a native select gave for free are owned here
+            instead of lost. See that file for what it does and does not copy.
           */}
-          <div className="relative">
-            <select
-              id={`type-${row.uid}`}
-              value={type}
-              onChange={(e) => setType(e.target.value)}
-              className="w-full appearance-none rounded-[10px] border border-line bg-surface px-3 py-2 pr-9 text-[13px] text-ink outline-none focus:border-purple"
-            >
-              {options.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {relationshipLabel(o.value)}
-                  {o.can_sign ? "" : " — cannot sign"}
-                </option>
-              ))}
-            </select>
-            {/* pointer-events-none so a click on the chevron still opens the
-                select underneath it, as it would on the native control. */}
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 20 20"
-              fill="none"
-              className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft"
-            >
-              <path
-                d="M6 8l4 4 4-4"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </div>
+          <RelationshipSelect
+            id={`type-${row.uid}`}
+            value={type}
+            options={options}
+            onChange={setType}
+          />
         </div>
       </div>
 

@@ -56,6 +56,26 @@ export interface RosterCounts {
 }
 
 /**
+ * The first option whose label starts with what the admin has typed, or -1.
+ *
+ * Type-to-select, which a native `<select>` provides and a custom listbox has
+ * to implement. Matched on the LABEL rather than the stored value, because the
+ * label is what the admin is reading: typing "c" should reach "Care receiver",
+ * and `care_receiver` and `caregiver` both start with the same letters anyway.
+ *
+ * Case-insensitive, and an empty string matches nothing rather than the first
+ * option — a stray modifier key should not silently move the selection.
+ */
+export function optionStartingWith(
+  options: readonly { readonly value: string }[],
+  text: string,
+): number {
+  if (text === '') return -1;
+  const needle = text.toLowerCase();
+  return options.findIndex((o) => relationshipLabel(o.value).toLowerCase().startsWith(needle));
+}
+
+/**
  * A row the admin has just saved, held in place in a view it no longer belongs
  * to, with the position it occupied when they saved.
  */
