@@ -40,6 +40,56 @@ interface Body {
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
+/**
+ * What a write failure actually was.
+ *
+ * ===================== WHY THIS IS NOT A ONE-LINER =====================
+ * The first version read `error.code === '42501'` and reported "Only an
+ * administrator can record a parent." On 2 Dec 2026 an administrator saw that
+ * message, and it was false in every part: they were an administrator, and the
+ * database had refused because `app.student_parent` had never been GRANTed to
+ * `authenticated` at all (fixed by migration 0079).
+ *
+ * 42501 is raised BOTH for "permission denied for table" - a missing grant,
+ * which is our bug - and for "new row violates row-level security policy" - a
+ * caller who genuinely may not do this. Telling a developer's mistake and a
+ * visitor's lack of permission apart needs the message, not the code.
+ *
+ * So: only the row-level-security wording is reported as "you may not". Anything
+ * else is reported in the database's own words, because a message that confidently
+ * names the wrong cause costs more time than one that admits it does not know.
+ * =======================================================================
+ */
+function describeWriteFailure(error: { code?: string; message: string }): {
+  status: number;
+  code: string;
+  message: string;
+} {
+  if (/row-level security/i.test(error.message)) {
+    return {
+      status: 403,
+      code: 'not_permitted',
+      message: 'Only an administrator can change a parent mapping.',
+    };
+  }
+
+  if (/permission denied/i.test(error.message)) {
+    return {
+      status: 500,
+      code: 'not_granted',
+      message:
+        'The database refused this write outright, which is a configuration fault ' +
+        'rather than a permission one. Check that app.student_parent is granted to ' +
+        'the authenticated role (migration 0079). The database said: ' +
+        error.message,
+    };
+  }
+
+  // A check constraint - an unknown relationship type, a student named as their
+  // own parent - reads perfectly well as itself.
+  return { status: 400, code: 'write_failed', message: error.message };
+}
+
 export async function PUT(request: NextRequest): Promise<NextResponse> {
   let session: ReturnType<typeof sessionSupabase>;
   try {
@@ -149,16 +199,11 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
     // RLS refuses a non-admin here, and a check constraint refuses an unknown
     // relationship type. Both are the database doing its job, and both are
     // reported as what they are rather than flattened to "something went wrong".
-    const denied = error.code === '42501' || /row-level security/i.test(error.message);
+    const failure = describeWriteFailure(error);
     return commit(
       NextResponse.json(
-        {
-          error: {
-            code: denied ? 'not_permitted' : 'write_failed',
-            message: denied ? 'Only an administrator can record a parent.' : error.message,
-          },
-        },
-        { status: denied ? 403 : 400 },
+        { error: { code: failure.code, message: failure.message } },
+        { status: failure.status },
       ),
     );
   }
@@ -202,16 +247,11 @@ export async function DELETE(request: NextRequest): Promise<NextResponse> {
   const { error } = await db.from('student_parent').delete().eq('uid', uid);
 
   if (error) {
-    const denied = error.code === '42501' || /row-level security/i.test(error.message);
+    const failure = describeWriteFailure(error);
     return commit(
       NextResponse.json(
-        {
-          error: {
-            code: denied ? 'not_permitted' : 'write_failed',
-            message: denied ? 'Only an administrator can change a mapping.' : error.message,
-          },
-        },
-        { status: denied ? 403 : 400 },
+        { error: { code: failure.code, message: failure.message } },
+        { status: failure.status },
       ),
     );
   }
