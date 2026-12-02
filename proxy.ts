@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-import { prefixOwner } from './app/lib/role';
+import { requiresSession } from './app/lib/role';
 import { sessionSupabase } from './app/lib/supabase-session';
 import { isWlWebhookDelivery, relayWlWebhook } from './app/lib/wl-webhook-relay';
 
@@ -35,12 +35,17 @@ import { isWlWebhookDelivery, relayWlWebhook } from './app/lib/wl-webhook-relay'
 /**
  * Everything below these prefixes requires a session.
  *
- * Derived from `ROLE_PREFIXES` rather than listed again: a prefix that a role
- * owns is a prefix that needs a session, and the day a third role appears both
- * facts should arrive together.
+ * Derived from `role.ts` rather than listed again: a prefix that a role owns is
+ * a prefix that needs a session, and the day a third role appears both facts
+ * should arrive together.
+ *
+ * `/admin` is in that set too, and is NOT a role — it is a capability an admin
+ * holds ALONGSIDE being a teacher (migration 0075). The difference does not
+ * matter here, because this only asks whether there is a session at all. It
+ * matters a great deal in `requireRole`, and `role.ts` says why.
  */
 function isGuarded(pathname: string) {
-  return prefixOwner(pathname) !== null;
+  return requiresSession(pathname);
 }
 
 export async function proxy(request: NextRequest) {

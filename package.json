@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "vitest run",
+    "verify": "npm run test && npm run build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.69.0",
@@ -26,6 +28,7 @@
     "eslint": "^9",
     "eslint-config-next": "latest",
     "tailwindcss": "^4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^2.1.9"
   }
 }

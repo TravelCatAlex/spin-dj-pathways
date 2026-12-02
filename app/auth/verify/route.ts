@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-import { homeFor } from '../../lib/role';
+import { landingFor } from '../../lib/role';
 import type { Role } from '../../lib/role';
 import { sessionSupabase } from '../../lib/supabase-session';
 
@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
   // two answers to that question is how one of them ends up wrong.
   const { data: identityRows } = await supabase
     .from('identity')
-    .select('student_id, teacher_id')
+    .select('student_id, teacher_id, is_admin')
     .limit(1);
 
   const identity = identityRows?.[0];
@@ -113,6 +113,11 @@ export async function POST(request: NextRequest) {
           ? 'student'
           : 'none';
 
+  // `landingFor`, not `homeFor`: an administrator with no WellnessLiving
+  // profile has NO role (migration 0077), so `homeFor` would answer `/login`
+  // and they would bounce. The capability has to be read here with the role,
+  // which is why it is in the select above.
+  //
   // An explicit `next` still wins when it points somewhere on this origin: it
   // is where they were going before the proxy interrupted them, and finishing
   // that journey is the point of carrying it. `homeFor(role)` is the fallback
@@ -122,7 +127,7 @@ export async function POST(request: NextRequest) {
     NextResponse.json({
       ok: true,
       role,
-      next: safeNext(body.next, homeFor(role)),
+      next: safeNext(body.next, landingFor(role, identity?.is_admin === true)),
     }),
   );
 }

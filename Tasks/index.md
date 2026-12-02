@@ -4,5 +4,4 @@ Auto-maintained registry of all tasks. Reflects YAML frontmatter from each `task
 
 | ID  | Title | Status | Priority | Depends on | Path |
 |-----|-------|--------|----------|------------|------|
-
-*No tasks yet. Create one with the task-manager skill.*
+| 001 | Admin page — record which WellnessLiving client is a student's parent | active | high | — | `active/001-admin-parent-mapping/` |
