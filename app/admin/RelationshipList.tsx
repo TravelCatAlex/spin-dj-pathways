@@ -20,10 +20,16 @@ import {
  * of a panel listing three people does not say which one it removes; the only
  * honest place for it is beside the person it removes.
  *
- * THE RECIPIENT IS MARKED, NOT SORTED INTO SILENCE. Every row says what it is -
- * "Receives the form" on one, a button on the others - because the question an
- * admin opens this panel with is "where does this child's sign-off go", and a
- * list that merely put the answer first would rely on them knowing that.
+ * NO BADGES, asked for 3 Dec 2026. A purple "Receives the form" pill and a grey
+ * "cannot sign" pill sat in the controls column and read as noise: "cannot sign"
+ * repeated what the relationship beside the name already said, and the studio
+ * did not want the chips.
+ *
+ * THE RECIPIENT IS STILL NAMED, as quiet text in the row's own sentence rather
+ * than as a tag. Dropping it entirely was the alternative and it loses the
+ * answer to the question this panel exists for - "where does this child's
+ * sign-off go" - because without it the row that receives and a row that cannot
+ * sign look identical: both would show nothing but Remove.
  */
 export default function RelationshipList({
   relations,
@@ -101,6 +107,12 @@ export default function RelationshipList({
                   {" "}
                   &middot; {relationshipLabel(r.relationship_type)}
                 </span>
+                {r.is_recipient ? (
+                  <span className="font-semibold text-purple">
+                    {" "}
+                    &middot; receives the form
+                  </span>
+                ) : null}
               </span>
               <br />
               <span
@@ -117,11 +129,7 @@ export default function RelationshipList({
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
-              {r.is_recipient ? (
-                <span className="whitespace-nowrap rounded-full bg-purple px-2.5 py-1 text-[11px] font-bold text-white">
-                  Receives the form
-                </span>
-              ) : r.can_sign ? (
+              {r.is_recipient ? null : r.can_sign ? (
                 <button
                   type="button"
                   disabled={busy}
@@ -130,19 +138,14 @@ export default function RelationshipList({
                 >
                   {busy ? "Saving…" : "Make recipient"}
                 </button>
-              ) : (
-                /*
-                  NO BUTTON AT ALL for a type that cannot sign, rather than a
-                  disabled one. The database refuses this through a check
-                  constraint, so a button here could only ever report that
-                  refusal - offering an action that cannot succeed and then
-                  explaining why is worse than not offering it. The type is
-                  named beside the person, which is the reason.
+              ) : /*
+                  NOTHING AT ALL for a type that cannot sign - no button and, as
+                  of 3 Dec 2026, no "cannot sign" label either. The database
+                  refuses this through a check constraint, so a button could
+                  only ever report that refusal, and the label repeated the
+                  relationship already printed beside the name.
                 */
-                <span className="whitespace-nowrap text-[11px] text-muted">
-                  cannot sign
-                </span>
-              )}
+              null}
 
               <button
                 type="button"

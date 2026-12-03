@@ -291,6 +291,7 @@ export default function MappingTable({ roster, options, view }: Props) {
                       <MappingForm
                         row={row}
                         options={options}
+                        onClose={() => openRow(null)}
                         onSaved={(saved) => {
                           // Pinned BEFORE the refresh, at the position it holds
                           // now: the refresh is what removes it from this view,
@@ -318,6 +319,7 @@ function MappingForm({
   row,
   options,
   onSaved,
+  onClose,
 }: {
   row: RosterRow;
   options: readonly RelationshipOption[];
@@ -330,6 +332,22 @@ function MappingForm({
    * the row's own button, so there is exactly one way to do it.
    */
   onSaved: (saved: RosterRow | null) => void;
+  /**
+   * Collapse the panel.
+   *
+   * THIS REVERSES AN EARLIER DECISION, asked for 3 Dec 2026. A "Done" button
+   * sat here once and was removed because it only collapsed the panel - the
+   * same thing the row's own Close does - while its name implied it saved, so a
+   * click meaning "I am finished" would have discarded an unsaved selection
+   * without a word.
+   *
+   * The name is what was wrong, not the position. The panel is now tall enough
+   * to push the row's own Close off the top of the screen, and a control called
+   * "Close" cannot be mistaken for one that saves. The duplication is real and
+   * accepted: two ways to shut a long panel is a convenience, two ways to shut
+   * it where one looks like a save was the bug.
+   */
+  onClose: () => void;
 }) {
   // EVERYTHING RECORDED FOR THIS STUDENT, fetched when the panel opens rather
   // than carried on every roster row: the table shows 25 students and the admin
@@ -351,6 +369,16 @@ function MappingForm({
   const [saved, setSaved] = useState<string | null>(null);
 
   const warning = saveWarning(type, options);
+
+  /**
+   * Start a new entry: the last receipt stops being true the moment the admin
+   * begins typing the next person, and a stale green message above a form they
+   * are filling in reads as confirmation of what they are doing now.
+   */
+  function clearReceipt() {
+    if (saved !== null) setSaved(null);
+    if (error !== null) setError(null);
+  }
 
   async function search() {
     setError(null);
@@ -455,6 +483,12 @@ function MappingForm({
     setCandidates([]);
     setSearched(false);
     setQuery("");
+    // BACK TO THE DEFAULT, so the amber warning goes with the save it was
+    // about. It is computed from `type` alone, so leaving the dropdown on
+    // "Spouse" left "this student's lessons will be held" sitting under a green
+    // "Tara Deegan saved as Spouse" - two messages about one save, contradicting
+    // each other. Reported 3 Dec 2026.
+    setType("parent");
     // The server's list, not one patched together here. The new row may have
     // taken the recipient flag (0083's trigger gives it to an eligible type
     // when the student has none), and deciding that in the browser would be a
@@ -598,7 +632,10 @@ function MappingForm({
             <input
               id={`q-${row.uid}`}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                clearReceipt();
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
@@ -712,7 +749,10 @@ function MappingForm({
             id={`type-${row.uid}`}
             value={type}
             options={options}
-            onChange={setType}
+            onChange={(next) => {
+              setType(next);
+              clearReceipt();
+            }}
           />
         </div>
       </div>
@@ -764,13 +804,20 @@ function MappingForm({
           each row of the list above, beside the person it removes.
         */}
         {/*
-          NO "Done" HERE. There was one, and it only collapsed the panel - the
-          same thing the row's own Close does. Two controls for one action, and
-          the redundant one sat beside "Save link" where its name implied it
-          saved: a click meant as "I am finished" would have discarded an
-          unsaved selection without a word. Closing stays on the row, where it
-          is the counterpart of the "Link parent" that opened it.
+          "Close", NOT "Done". Done reads as "save and finish" beside a Save
+          button, and this saves nothing - it collapses the panel, exactly as
+          the row's own Close does. The list above can run to several people, so
+          the row's button is often scrolled away by the time the admin has
+          finished reading.
         */}
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={busy}
+          className="rounded-[10px] border border-line bg-surface px-4 py-2 text-[13px] font-semibold text-ink-soft shadow-sm transition hover:border-purple hover:text-purple disabled:opacity-50"
+        >
+          Close
+        </button>
       </div>
     </div>
   );
