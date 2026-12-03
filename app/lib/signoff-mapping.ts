@@ -32,8 +32,89 @@ export interface RosterRow {
   readonly relationship_type: RelationshipType | null;
   readonly can_sign: boolean | null;
   readonly mapped_at: string | null;
+  /**
+   * How many relationships the student has in total (0083).
+   *
+   * THE ROW'S OWN FACT, which is why it may ride on the row when 0082 took
+   * three counts OFF it. Those described the whole roster, so a view matching
+   * nothing had no row to carry them and the page read an absence as a zero.
+   * This describes THIS student and cannot outlive its row. The rule 0082
+   * established is "a total must not travel on a row a filter can remove", not
+   * "rows may not carry numbers".
+   */
+  readonly relationship_count: number;
   /** Decided by `signoff_admin_roster()` (0078), not here — see `RowState`. */
   readonly state: RowState;
+}
+
+/**
+ * One relationship recorded for a student, as `signoff_student_relations()`
+ * returns it (0083). The panel's list is these; the roster row carries only the
+ * one that receives.
+ */
+export interface RelationshipRow {
+  readonly id: string;
+  readonly uid: string;
+  readonly parent_uid: string | null;
+  readonly parent_name: string | null;
+  readonly parent_email: string | null;
+  readonly relationship_type: RelationshipType;
+  readonly can_sign: boolean;
+  readonly is_recipient: boolean;
+  readonly mapped_at: string | null;
+}
+
+/**
+ * The suffix the roster row shows after the recipient: `+2`, or '' for one.
+ *
+ * A COUNT, NOT A LINK. It tells the admin to open the row, which is where the
+ * list already is — a link would be a second route to the same panel and a
+ * second thing to keep in step with it.
+ *
+ * Counts the OTHERS, not the total: the row already shows one of them by name,
+ * so "Ryan Deegan · Parent +2" means three relationships. Showing the total
+ * would read as "Ryan plus two more" while meaning "Ryan, who is one of two".
+ */
+export function relationshipMore(total: number): string {
+  const others = Math.trunc(total) - 1;
+  return others > 0 ? `+${others}` : '';
+}
+
+/**
+ * The relationship that receives the form, or undefined when none does.
+ *
+ * NOT "the first" and not "the newest". The Parent column answers one question
+ * — where does this student's sign-off go — and a student can hold several
+ * relationships while none of them receives, which is what removing the
+ * recipient leaves behind. Undefined is that state, and it is not the same as
+ * having no relationships at all.
+ */
+export function recipientOf(
+  relations: readonly RelationshipRow[],
+): RelationshipRow | undefined {
+  return relations.find((r) => r.is_recipient);
+}
+
+/**
+ * Would removing this relationship leave the student with nobody to send to?
+ *
+ * The panel asks before removing a recipient, because the consequence is
+ * invisible from the row: the student stops receiving sign-off forms and
+ * nothing on the page says so until the next lesson does not arrive. Removing
+ * a non-recipient changes nothing about where the form goes, so it is not
+ * worth a confirmation.
+ *
+ * Deliberately does NOT suggest a replacement. Promoting whoever remains would
+ * be this code choosing a child's sign-off address, which is the one decision
+ * the schema refuses to make (0083).
+ */
+export function removalLeavesNoRecipient(
+  relations: readonly RelationshipRow[],
+  id: string,
+): boolean {
+  const going = relations.find((r) => r.id === id);
+  if (going === undefined || !going.is_recipient) return false;
+  return !relations.some((r) => r.id !== id && r.is_recipient);
 }
 
 /**
