@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import TopBar from '../components/organisms/TopBar';
@@ -27,13 +27,20 @@ import DashboardLayout from '../components/templates/DashboardLayout';
  */
 
 /**
- * One section, named for the work rather than for the page.
+ * The sections, named for the work rather than for the page.
  *
- * A single-item sidebar looks sparse, and that is honest: this is the only thing
- * an administrator does here. Adding filler entries to make it look fuller would
- * be inventing navigation for pages that do not exist.
+ * Two of them since task 044: mapping a student's parent, and releasing the
+ * lessons waiting to be emailed. Still no filler - an entry here means a page
+ * exists, and the approvals one is expected to be REMOVED when the testing
+ * phase ends and the gate is switched off.
  */
-const ADMIN_NAV = [{ id: 'mapping', label: 'Parent mapping', icon: 'users' }];
+const ADMIN_NAV = [
+  { id: 'mapping', label: 'Parent mapping', icon: 'users' },
+  { id: 'approvals', label: 'Approvals', icon: 'check' },
+];
+
+/** Which URL each section is. Kept beside the list so adding one is one edit. */
+const ADMIN_ROUTES = { mapping: '/admin', approvals: '/admin/approvals' };
 
 /** The same date line the other two shells show. */
 function todayLabel() {
@@ -47,6 +54,11 @@ function todayLabel() {
 
 export default function AdminShell({ children }) {
   const router = useRouter();
+  const pathname = usePathname();
+
+  // Read from the URL rather than held in state, so a reload, a link or the
+  // back button all leave the rail agreeing with the page under it.
+  const active = pathname?.startsWith('/admin/approvals') ? 'approvals' : 'mapping';
 
   const [state, setState] = useState({
     loading: true,
@@ -110,11 +122,8 @@ export default function AdminShell({ children }) {
       user={state.user}
       loading={state.loading}
       navItems={ADMIN_NAV}
-      activeTab="mapping"
-      // There is one section, so the logo and the only nav item lead to the same
-      // place. Navigating nowhere is better than a tab that appears to do
-      // nothing, which is what a no-op handler would look like.
-      onTabChange={() => router.push('/admin')}
+      activeTab={active}
+      onTabChange={(id) => router.push(ADMIN_ROUTES[id] ?? '/admin')}
       onLogout={signOut}
       // No administrator profile page. The block still shows who is signed in,
       // which on a screen holding other people's contact details is worth having.
