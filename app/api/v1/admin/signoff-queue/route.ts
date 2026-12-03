@@ -61,6 +61,7 @@ export async function GET(): Promise<NextResponse> {
   return NextResponse.json({
     ok: true,
     require_approval: result.requireApproval,
+    allow_test_recipient: result.allowTestRecipient,
     count: result.lessons.length,
     lessons: result.lessons,
   });
@@ -69,10 +70,18 @@ export async function GET(): Promise<NextResponse> {
 /** A lesson id must be a uuid before it reaches the database or the service. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * And an address must look like one. Checked here, in `signoff_approve` and in
+ * the service: this one is the earliest, not the authoritative one. The
+ * database's check is what actually stands between a typo and a later pass
+ * handing it to SMTP without asking anybody again.
+ */
+const EMAIL = /^[^\s@]+@[^\s@]+$/;
+
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  let body: { id?: unknown };
+  let body: { id?: unknown; to?: unknown };
   try {
-    body = (await request.json()) as { id?: unknown };
+    body = (await request.json()) as { id?: unknown; to?: unknown };
   } catch {
     return NextResponse.json({ error: 'a lesson id is required' }, { status: 400 });
   }
@@ -82,11 +91,27 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: 'a lesson id is required' }, { status: 400 });
   }
 
+  // An address the admin typed, or none. Blank is NOT an address: an empty
+  // field means "the mapped parent", which is the ordinary approval.
+  const typed = typeof body.to === 'string' ? body.to.trim() : '';
+  const to = typed === '' ? null : typed;
+  if (to !== null && !EMAIL.test(to)) {
+    return NextResponse.json({ error: 'that is not an email address' }, { status: 400 });
+  }
+
   const { supabase, commit } = sessionSupabase(request);
 
   // `public`, not `app`: the session client addresses the portal's own schema by
   // default (migration 0047's separation), and lesson_signoff is the sync's.
-  const { error } = await supabase.schema('public').rpc('signoff_approve', { p_id: id });
+  // p_to TRAVELS WITH THE APPROVAL, and that is the whole point of recording it
+  // here rather than passing it to the send. The approval is what survives a
+  // failed HTTP call - the service's release pass reads this row on its next
+  // run - so an address carried only in that call would be dropped by the
+  // backstop, and the lesson released TO THE PARENT an hour later while this
+  // page said the send was queued.
+  const { error } = await supabase
+    .schema('public')
+    .rpc('signoff_approve', { p_id: id, p_to: to });
 
   if (error) {
     // 42501 is insufficient_privilege - the function's own admin check refusing.
