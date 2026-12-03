@@ -1,46 +1,58 @@
 # Tasks
 
-Project task tracking. Each task is a folder with its own definition, progress log, and input resources.
+Filesystem-based task tracking for this project. Managed by the `task-manager`
+skill, but readable and editable by hand.
 
-## Structure
-
-```
-Tasks/
-├── README.md       ← this file
-├── index.md        ← summary table of all tasks
-├── active/         ← currently being worked on
-├── backlog/        ← defined but not yet started
-└── done/           ← completed (kept for history)
-```
-
-Each task folder follows the pattern `<id>-<slug>/`:
+## Layout
 
 ```
-001-refactor-auth/
-├── task.md         ← goal, scope, acceptance criteria (rarely edited after creation)
-├── progress.md     ← checklist, log, last-step pointer (updated as work happens)
-└── resources/      ← input files: specs, designs, references
+/Tasks
+├── README.md      ← this file (conventions)
+├── index.md       ← registry table, mirrors each task's frontmatter
+├── active/        ← tasks currently being worked on
+├── backlog/       ← defined but not started
+└── done/          ← completed, kept for history
 ```
+
+Each task is a folder named `<id>-<slug>/` (e.g. `007-refactor-auth-module/`)
+containing:
+
+- `task.md` — immutable definition: goal, scope, acceptance criteria. The
+  original intent. Don't edit this as work happens; only if the goal itself
+  changes.
+- `progress.md` — append-mostly checklist + decision log. This is where work
+  gets recorded.
+- `resources/` — inputs to the task: specs, designs, screenshots, references.
+  Not work products — those go in the actual codebase.
 
 ## Conventions
 
-- **IDs are global and stable.** A task keeps its ID forever, even when it moves between folders.
-- **`task.md` is roughly immutable.** Edit it only when the goal genuinely changes. Don't edit it to record progress.
-- **`progress.md` is append-mostly.** Add to the log, update the checklist, refresh "Last step." Don't rewrite history.
-- **Status follows the folder.** A task in `active/` has `status: active` in its frontmatter. If they disagree, the folder wins.
-- **Resources are inputs only.** Specs, designs, screenshots, reference docs — things you read while working. Work products go in the actual codebase, not the task folder.
+- **IDs are global** and sequential across all three folders, zero-padded to
+  three digits (`001`, `042`). The next ID is one past the highest that exists
+  anywhere under `/Tasks`.
+- **Epics** are tracking tasks with a `code` (e.g. `655`, `code: DPP`). Their
+  children are named from it: `DPP-01`, `DPP-02`, … (folder
+  `DPP-01-<slug>/`, branch `task-DPP-01-<slug>`, `parent: 655`). Codes and
+  child numbers are never reused. Tasks made before this rule keep their
+  numbers.
+- **Status matches the folder.** A task in `active/` has `status: active`. If
+  the frontmatter and folder disagree, the folder wins — fix the frontmatter.
+- **Lifecycle moves use `git mv`** so state changes show up in history.
+- **`index.md` is kept in sync** by the skill on every create / move / close.
+  If it drifts, regenerate it from the frontmatter of every `task.md`.
 
-## Working with tasks
+## Frontmatter
 
-If this project has Claude available, the `task-manager` skill handles creation, updates, queries, and closure automatically. Just describe what you want:
-
-- "Create a task to add OAuth login"
-- "Work on task 003"
-- "What's open right now?"
-- "Mark task 001 done"
-
-Otherwise, follow the conventions above and update `index.md` by hand.
-
-## index.md
-
-A markdown table mirroring the YAML frontmatter from every `task.md`. It's the at-a-glance view — for details, open the task folder itself.
+```yaml
+---
+id: 001
+title: Refactor authentication module
+status: active        # backlog | active | done
+priority: high        # low | medium | high
+complexity: medium     # low | medium | high — size/risk of the change
+thinking: medium       # low | medium | high — reasoning effort to request
+model: sonnet          # haiku | sonnet | opus — suggested model
+depends_on: []        # list of task IDs, e.g. [002, 005] or [DPP-01, 541]
+created: 2025-11-14
+---
+```

@@ -1,34 +1,44 @@
 ---
 id: 000
-title: <Short, action-oriented title>
-status: backlog
-priority: medium
-depends_on: []
-created: YYYY-MM-DD
+title: <task title>
+status: backlog        # backlog | active | done
+priority: medium       # low | medium | high
+complexity: medium     # low | medium | high — size/risk of the change
+thinking: medium       # low | medium | high — reasoning effort to request
+model: sonnet          # haiku | sonnet | opus — suggested model
+depends_on: []         # list of task IDs, e.g. [002, 005] or [DPP-01, 541]
+# code: DPP            # epics only: 2-4 capitals, unique, never reused
+# parent: 655          # epic children only (their id is <CODE>-<NN>, e.g. DPP-01)
+prd_refs: []           # optional: PRD requirement/decision IDs covered, e.g. [M3, OQ7]
+created: <YYYY-MM-DD>
 ---
 
-# <Task title>
+# <task title>
 
 ## Goal
-*One or two sentences. What is the desired end state? Why does it matter?*
+
+<The why. What underlying problem does this solve? One or two sentences.>
+
+## Model guidance
+
+**Complexity <c> · thinking <t> · suggested model <m>.** <Why: what makes this
+task hard or easy (domain knowledge, subtle edge cases, prompt tuning, plain UI work).>
 
 ## Scope
-*What's in. Be specific — list the components, files, or behaviors this task covers.*
 
-## Out of scope
-*What's deliberately not covered. This prevents scope creep later.*
+**In:**
+- <what this task covers>
+
+**Out:**
+- <explicitly excluded, to prevent scope creep>
 
 ## Acceptance criteria
-*Concrete, checkable conditions. The task is done when all of these are true.*
 
-- [ ] Criterion 1
-- [ ] Criterion 2
-- [ ] Criterion 3
+Number each criterion `AC-n` so test cases can reference it (`covers: AC-1`).
 
-## Constraints & notes
-*Any technical constraints, prior decisions, things to avoid, related context. Optional.*
+- [ ] **AC-1:** <concrete, checkable condition that means "done">
+- [ ] **AC-2:** <another>
 
-## Resources
-*Files in the `resources/` folder and what they are. Update as resources are added.*
+## Notes
 
-- `resources/<filename>` — what it is and how to use it
+<Optional. Anything that clarifies intent but isn't scope or criteria.>

@@ -1,25 +1,15 @@
-# Progress: <Task title>
+# Progress
+
+Append-mostly log. Newest entries at the bottom. The checklist mirrors the
+acceptance criteria in `task.md`; the log records decisions, blockers, and
+handoff context so the task can be resumed cold.
 
 ## Checklist
-*Steps to reach the acceptance criteria. Add, reorder, or expand as work clarifies the plan.*
 
-- [ ] Step 1
-- [ ] Step 2
-- [ ] Step 3
-
-## Last step
-*One line summary of where work paused. Updated whenever a session ends.*
-
-Not yet started.
-
-## Blockers
-*Anything preventing progress. Empty when there are none.*
-
-None.
+- [ ] <first step toward the goal>
 
 ## Log
-*Append-only chronological record. Add an entry whenever a meaningful step completes,
-a decision is made, or a blocker is encountered. Newest entries at the bottom.*
 
-### YYYY-MM-DD
-- Task created.
+### <YYYY-MM-DD> — created
+
+Task defined. <One line on starting state or any inferred assumptions.>
