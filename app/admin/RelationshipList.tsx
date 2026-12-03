@@ -25,6 +25,13 @@ import {
  * repeated what the relationship beside the name already said, and the studio
  * did not want the chips.
  *
+ * THE ORDER IS THE SERVER'S AND IT DOES NOT MOVE (0084). The rows come back
+ * in the order they were recorded, never with the recipient sorted to the top:
+ * that made the list rearrange itself under the one button on it that changes
+ * which row receives, so the person under the pointer at the moment of the
+ * click was not the person who had been there - with Remove in the same column.
+ * Nothing here re-sorts them.
+ *
  * THE RECIPIENT IS STILL NAMED, as quiet text in the row's own sentence rather
  * than as a tag. Dropping it entirely was the alternative and it loses the
  * answer to the question this panel exists for - "where does this child's

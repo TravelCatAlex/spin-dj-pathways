@@ -152,7 +152,7 @@ async function rosterRowFor(
  * (the recipient, and how many others), the list is what the open panel shows.
  * Deriving either from the other in the browser would put a second copy of
  * "which one receives" in TypeScript, where `signoff_student_relations` already
- * orders the recipient first.
+ * orders them by when they were recorded (0084).
  *
  * Like the row, a failed read is not a failed write: the save happened, and the
  * portal falls back to refreshing.
