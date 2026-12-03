@@ -27,7 +27,8 @@ import type { AwaitingLesson } from '../lib/signoff-service';
 type RowState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'sending' }
-  | { readonly kind: 'sent' }
+  /** `to` is the address an admin typed, or null for the mapped parent. */
+  | { readonly kind: 'sent'; readonly to: string | null }
   /** Approved; the email did not leave in this click. The release pass will send it. */
   | { readonly kind: 'queued'; readonly reason: string }
   /** The service refused this lesson outright - it should not be sent at all. */
@@ -40,6 +41,11 @@ const REFUSAL: Readonly<Record<string, string>> = {
   'not-attended': 'WellnessLiving no longer marks this lesson attended, so nothing was sent.',
   'no-parent': 'There is no longer a mapped parent who may sign. Map one first.',
   'missing-detail': 'A detail the form needs is missing from this lesson.',
+  // Only reachable from a stale page: the field is not drawn when the service
+  // says it is not allowed. Worth a sentence anyway, because the alternative is
+  // an admin staring at a refusal with no word for it.
+  'override-not-allowed':
+    'Sending to a chosen address is switched off on the service, so nothing was sent — not to that address, and not to the parent either.',
 };
 
 const QUEUED: Readonly<Record<string, string>> = {
@@ -51,7 +57,11 @@ const QUEUED: Readonly<Record<string, string>> = {
 function describe(state: RowState): { text: string; tone: string } | null {
   switch (state.kind) {
     case 'sent':
-      return { text: 'Sent to the parent.', tone: 'text-green-700' };
+      return {
+        text:
+          state.to === null ? 'Sent to the parent.' : `Sent to ${state.to}, not to the parent.`,
+        tone: 'text-green-700',
+      };
     case 'queued':
       return {
         text: `Approved — ${QUEUED[state.reason] ?? 'it did not go out just now'}. It will be emailed on the next pass; nothing to click again.`,
@@ -66,19 +76,31 @@ function describe(state: RowState): { text: string; tone: string } | null {
   }
 }
 
-export default function ApprovalQueue({ lessons }: { lessons: readonly AwaitingLesson[] }) {
+export default function ApprovalQueue({
+  lessons,
+  allowTestRecipient = false,
+}: {
+  lessons: readonly AwaitingLesson[];
+  /** Drawn only when the service allows it; defaulted off, never guessed on. */
+  allowTestRecipient?: boolean;
+}) {
   const [states, setStates] = useState<Readonly<Record<string, RowState>>>({});
+  /** What is typed in each row's "Send to instead" box. Empty means the parent. */
+  const [addresses, setAddresses] = useState<Readonly<Record<string, string>>>({});
 
   const set = (id: string, state: RowState) =>
     setStates((prev) => ({ ...prev, [id]: state }));
 
   async function send(id: string) {
+    const to = (addresses[id] ?? '').trim();
     set(id, { kind: 'sending' });
     try {
       const response = await fetch('/api/v1/admin/signoff-queue', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id }),
+        // Only when there is something to send: an absent `to` is the ordinary
+        // approval, and the route reads blank the same way.
+        body: JSON.stringify(to === '' ? { id } : { id, to }),
       });
       const body = (await response.json()) as {
         approved?: boolean;
@@ -96,7 +118,7 @@ export default function ApprovalQueue({ lessons }: { lessons: readonly AwaitingL
         return;
       }
       if (body.sent === true) {
-        set(id, { kind: 'sent' });
+        set(id, { kind: 'sent', to: to === '' ? null : to });
         return;
       }
       if (body.send_reason === 'refused') {
@@ -127,6 +149,11 @@ export default function ApprovalQueue({ lessons }: { lessons: readonly AwaitingL
             <th className="px-3 py-2 text-[12px] font-semibold text-ink-soft">Student</th>
             <th className="px-3 py-2 text-[12px] font-semibold text-ink-soft">Goes to</th>
             <th className="px-3 py-2 text-[12px] font-semibold text-ink-soft">Form</th>
+            {allowTestRecipient ? (
+              <th className="px-3 py-2 text-[12px] font-semibold text-ink-soft">
+                Send to instead
+              </th>
+            ) : null}
             <th className="px-3 py-2 text-[12px] font-semibold text-ink-soft" />
           </tr>
         </thead>
@@ -181,6 +208,24 @@ export default function ApprovalQueue({ lessons }: { lessons: readonly AwaitingL
                     </a>
                   )}
                 </td>
+                {allowTestRecipient ? (
+                  <td className="px-3 py-3">
+                    {/* EMPTY MEANS THE PARENT. No checkbox to arm it and no
+                        default value: an address is here because somebody typed
+                        it, which is the only way this should ever be true. */}
+                    <input
+                      type="email"
+                      value={addresses[lesson.id] ?? ''}
+                      onChange={(event) =>
+                        setAddresses((prev) => ({ ...prev, [lesson.id]: event.target.value }))
+                      }
+                      disabled={state.kind === 'sending' || done}
+                      placeholder="leave blank for the parent"
+                      aria-label={`Send ${lesson.student_name ?? 'this lesson'}'s form to this address instead of the parent`}
+                      className="w-56 rounded-[10px] border border-line bg-surface px-3 py-1.5 text-[12px] text-ink placeholder:text-muted focus:border-purple focus:outline-none disabled:opacity-50"
+                    />
+                  </td>
+                ) : null}
                 <td className="px-3 py-3 text-right">
                   <button
                     type="button"
@@ -192,7 +237,15 @@ export default function ApprovalQueue({ lessons }: { lessons: readonly AwaitingL
                     disabled={state.kind === 'sending' || done}
                     className="rounded-[10px] border border-line bg-surface px-4 py-1.5 text-[12px] font-semibold text-purple shadow-sm transition hover:border-purple disabled:opacity-50"
                   >
-                    {state.kind === 'sending' ? 'Sending…' : 'Send'}
+                    {/* THE BUTTON SAYS WHERE IT IS GOING. A Send that emails
+                        somewhere other than the parent must not read the same
+                        as one that does - this is the last thing the admin sees
+                        before a child's lesson details leave the building. */}
+                    {state.kind === 'sending'
+                      ? 'Sending…'
+                      : (addresses[lesson.id] ?? '').trim() === ''
+                        ? 'Send'
+                        : 'Send to that address'}
                   </button>
                   {note === null ? null : (
                     <span

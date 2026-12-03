@@ -53,7 +53,19 @@ export interface AwaitingLesson {
 }
 
 export type QueueResult =
-  | { readonly ok: true; readonly requireApproval: boolean; readonly lessons: AwaitingLesson[] }
+  | {
+      readonly ok: true;
+      readonly requireApproval: boolean;
+      /**
+       * May an admin send one lesson to an address they type, instead of to the
+       * mapped parent (royalty-reporting task 045)? The SERVICE decides; this
+       * only governs whether the field is drawn. Hiding a field is not a
+       * guarantee, and it is not meant to be one - a stored address on a
+       * deployment that does not allow it is refused over there.
+       */
+      readonly allowTestRecipient: boolean;
+      readonly lessons: AwaitingLesson[];
+    }
   /** Named so the page can say which: not-configured here, or over there. */
   | { readonly ok: false; readonly reason: 'not-configured' | 'unreachable' | 'refused' };
 
@@ -126,6 +138,7 @@ export async function fetchAwaiting(
   try {
     const body = (await res.json()) as {
       require_approval?: unknown;
+      allow_test_recipient?: unknown;
       lessons?: unknown;
     };
     return {
@@ -133,6 +146,10 @@ export async function fetchAwaiting(
       // Absent is treated as ON, matching the service's own default: a page that
       // guessed "off" would tell the admin nothing is being held when it is.
       requireApproval: body.require_approval !== false,
+      // Absent is treated as OFF, and for the same reason pointing the other
+      // way: each default is the safer side of its own flag. An older service
+      // that has never heard of this must not have a field drawn for it.
+      allowTestRecipient: body.allow_test_recipient === true,
       lessons: Array.isArray(body.lessons) ? (body.lessons as AwaitingLesson[]) : [],
     };
   } catch {
