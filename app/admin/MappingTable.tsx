@@ -1,11 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 
 import type {
   PinnedRow,
   RelationshipOption,
+  RelationshipRow,
   RosterRow,
   RosterView,
   RowState,
@@ -13,10 +14,12 @@ import type {
 import {
   fiSummary,
   relationshipLabel,
+  relationshipMore,
   saveWarning,
   withPinnedRow,
   wlProfileUrl,
 } from "../lib/signoff-mapping";
+import RelationshipList from "./RelationshipList";
 import RelationshipSelect from "./RelationshipSelect";
 
 /**
@@ -153,7 +156,25 @@ export default function MappingTable({ roster, options, view }: Props) {
                   </td>
                   <td className={CELL}>
                     {row.relationship_type === null ? (
-                      <span className="text-muted">&mdash;</span>
+                      /*
+                        AN EM DASH MEANS "NOBODY IS RECORDED", and since 0083
+                        that is no longer the only way to have no recipient: an
+                        admin can remove the one person who received and leave
+                        two siblings behind. Saying "no parent recorded" there
+                        would send them looking for work already done, so the
+                        count speaks instead.
+                      */
+                      row.relationship_count > 0 ? (
+                        <span className="text-[12px] text-ink-soft">
+                          {row.relationship_count} recorded
+                          <span className="text-muted">
+                            {" "}
+                            &middot; none receives the form
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="text-muted">&mdash;</span>
+                      )
                     ) : (
                       <>
                         {/*
@@ -182,6 +203,21 @@ export default function MappingTable({ roster, options, view }: Props) {
                           {" "}
                           &middot; {relationshipLabel(row.relationship_type)}
                         </span>
+                        {/*
+                          A COUNT, NOT A LINK. "+2" tells the admin to open the
+                          row, which is where the list already is - a link here
+                          would be a second route to the same panel and a second
+                          thing to keep in step with it. It counts the OTHERS,
+                          because this row already names one of them.
+                        */}
+                        {relationshipMore(row.relationship_count) === "" ? null : (
+                          <span
+                            className="ml-1.5 rounded-full bg-canvas px-1.5 py-0.5 text-[11px] font-semibold text-ink-soft"
+                            title={`${row.relationship_count} relationships recorded; this one receives the form`}
+                          >
+                            {relationshipMore(row.relationship_count)}
+                          </span>
+                        )}
                         <br />
                         <span
                           className={
@@ -255,6 +291,7 @@ export default function MappingTable({ roster, options, view }: Props) {
                       <MappingForm
                         row={row}
                         options={options}
+                        onClose={() => openRow(null)}
                         onSaved={(saved) => {
                           // Pinned BEFORE the refresh, at the position it holds
                           // now: the refresh is what removes it from this view,
@@ -282,6 +319,7 @@ function MappingForm({
   row,
   options,
   onSaved,
+  onClose,
 }: {
   row: RosterRow;
   options: readonly RelationshipOption[];
@@ -294,7 +332,32 @@ function MappingForm({
    * the row's own button, so there is exactly one way to do it.
    */
   onSaved: (saved: RosterRow | null) => void;
+  /**
+   * Collapse the panel.
+   *
+   * THIS REVERSES AN EARLIER DECISION, asked for 3 Dec 2026. A "Done" button
+   * sat here once and was removed because it only collapsed the panel - the
+   * same thing the row's own Close does - while its name implied it saved, so a
+   * click meaning "I am finished" would have discarded an unsaved selection
+   * without a word.
+   *
+   * The name is what was wrong, not the position. The panel is now tall enough
+   * to push the row's own Close off the top of the screen, and a control called
+   * "Close" cannot be mistaken for one that saves. The duplication is real and
+   * accepted: two ways to shut a long panel is a convenience, two ways to shut
+   * it where one looks like a save was the bug.
+   */
+  onClose: () => void;
 }) {
+  // EVERYTHING RECORDED FOR THIS STUDENT, fetched when the panel opens rather
+  // than carried on every roster row: the table shows 25 students and the admin
+  // opens one.
+  const [relations, setRelations] = useState<RelationshipRow[]>([]);
+  const [relationsLoading, setRelationsLoading] = useState(true);
+  const [relationsError, setRelationsError] = useState<string | null>(null);
+  // Which row of the list is mid-request. Per row, not one flag for the panel,
+  // so removing one relationship does not grey out the others.
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [searched, setSearched] = useState(false);
@@ -306,6 +369,16 @@ function MappingForm({
   const [saved, setSaved] = useState<string | null>(null);
 
   const warning = saveWarning(type, options);
+
+  /**
+   * Start a new entry: the last receipt stops being true the moment the admin
+   * begins typing the next person, and a stale green message above a form they
+   * are filling in reads as confirmation of what they are doing now.
+   */
+  function clearReceipt() {
+    if (saved !== null) setSaved(null);
+    if (error !== null) setError(null);
+  }
 
   async function search() {
     setError(null);
@@ -335,7 +408,47 @@ function MappingForm({
     setCandidates(body.people ?? []);
     setLastQuery(query.trim());
     setSearched(true);
+    // THE OLD SELECTION BELONGED TO THE OLD RESULTS. Keeping it across a search
+    // left Save link pointing at somebody the admin could no longer see chosen
+    // - and, when the new search matched nobody, at somebody who was not on
+    // screen at all. Reported 3 Dec 2026.
+    setChosen(null);
   }
+
+  // Fetched once per opened panel. `row.uid` is the dependency rather than
+  // nothing, because the pinned-row behaviour can swap which student this form
+  // is for without unmounting it.
+  useEffect(() => {
+    let abandoned = false;
+    setRelationsLoading(true);
+    setRelationsError(null);
+
+    void (async () => {
+      try {
+        const response = await fetch(
+          `/api/v1/admin/parent-mapping?uid=${encodeURIComponent(row.uid)}`,
+        );
+        const body = (await response.json()) as {
+          relations?: RelationshipRow[];
+          error?: { message: string };
+        };
+        if (abandoned) return;
+        if (!response.ok) {
+          setRelationsError(body.error?.message ?? "The list could not be read.");
+        } else {
+          setRelations(body.relations ?? []);
+        }
+      } catch (cause) {
+        if (!abandoned) setRelationsError((cause as Error).message);
+      } finally {
+        if (!abandoned) setRelationsLoading(false);
+      }
+    })();
+
+    return () => {
+      abandoned = true;
+    };
+  }, [row.uid]);
 
   async function save() {
     if (chosen === null) {
@@ -356,6 +469,7 @@ function MappingForm({
     setBusy(false);
     const body = (await response.json()) as {
       row?: RosterRow | null;
+      relations?: RelationshipRow[] | null;
       error?: { message: string };
     };
     if (!response.ok) {
@@ -374,29 +488,106 @@ function MappingForm({
     setCandidates([]);
     setSearched(false);
     setQuery("");
+    // Cleared with the list it came from. Leaving it set meant the next Save
+    // link re-submitted the person just saved, which the database refuses as a
+    // duplicate - the admin saw "already recorded" about somebody they had not
+    // selected and could not see.
+    setChosen(null);
+    // BACK TO THE DEFAULT, so the amber warning goes with the save it was
+    // about. It is computed from `type` alone, so leaving the dropdown on
+    // "Spouse" left "this student's lessons will be held" sitting under a green
+    // "Tara Deegan saved as Spouse" - two messages about one save, contradicting
+    // each other. Reported 3 Dec 2026.
+    setType("parent");
+    // The server's list, not one patched together here. The new row may have
+    // taken the recipient flag (0083's trigger gives it to an eligible type
+    // when the student has none), and deciding that in the browser would be a
+    // second copy of a rule that already exists in SQL.
+    if (body.relations !== undefined && body.relations !== null) {
+      setRelations(body.relations);
+    }
     onSaved(body.row ?? null);
   }
 
-  async function unmap() {
-    setBusy(true);
+  /**
+   * Remove ONE relationship, named by its id.
+   *
+   * This used to be `unmap()`, which deleted by `uid` - correct while a student
+   * held one row, and since 0083 it would remove every relationship they have.
+   *
+   * THE CONFIRMATION IS ONLY FOR THE RECIPIENT, and only when nobody else can
+   * take over. That is the removal whose consequence is invisible from the
+   * panel: the student simply stops receiving sign-off forms, and nothing says
+   * so until a lesson does not arrive. Asking on every removal would train the
+   * admin to click through the one that matters.
+   */
+  async function removeOne(id: string, leavesNoRecipient: boolean) {
+    if (
+      leavesNoRecipient &&
+      !window.confirm(
+        "This relationship receives the sign-off form, and no one else can " +
+          "take it on. Removing it leaves the student held - no form will be " +
+          "sent until somebody is made the recipient. Remove anyway?",
+      )
+    ) {
+      return;
+    }
+
+    setBusyId(id);
     setError(null);
     const response = await fetch(
-      `/api/v1/admin/parent-mapping?uid=${encodeURIComponent(row.uid)}`,
+      `/api/v1/admin/parent-mapping?id=${encodeURIComponent(id)}`,
       { method: "DELETE" },
     );
-    setBusy(false);
+    setBusyId(null);
     const body = (await response.json()) as {
       row?: RosterRow | null;
+      relations?: RelationshipRow[] | null;
       error?: { message: string };
     };
     if (!response.ok) {
-      setError(body.error?.message ?? "The mapping could not be removed.");
+      setError(body.error?.message ?? "The relationship could not be removed.");
       return;
+    }
+    if (body.relations !== undefined && body.relations !== null) {
+      setRelations(body.relations);
     }
     // Pinned for the same reason a save is: removing a link from the "Linked"
     // view makes the student need attention again, so that view stops
     // containing them and the row would vanish mid-confirmation.
-    setSaved("Link removed.");
+    setSaved("Relationship removed.");
+    onSaved(body.row ?? null);
+  }
+
+  /**
+   * Move the sign-off to a different relationship.
+   *
+   * ONE REQUEST, not "clear that one then set this one". Those are one decision
+   * and two requests would leave a student with no recipient if the second
+   * failed - `signoff_set_recipient` does both in one transaction.
+   */
+  async function makeRecipient(id: string) {
+    setBusyId(id);
+    setError(null);
+    const response = await fetch("/api/v1/admin/parent-mapping", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, uid: row.uid }),
+    });
+    setBusyId(null);
+    const body = (await response.json()) as {
+      row?: RosterRow | null;
+      relations?: RelationshipRow[] | null;
+      error?: { message: string };
+    };
+    if (!response.ok) {
+      setError(body.error?.message ?? "The recipient could not be changed.");
+      return;
+    }
+    if (body.relations !== undefined && body.relations !== null) {
+      setRelations(body.relations);
+    }
+    setSaved("The sign-off form now goes to this person.");
     onSaved(body.row ?? null);
   }
 
@@ -408,8 +599,23 @@ function MappingForm({
           {row.student_name || row.uid}
         </strong>
         &rsquo;s WellnessLiving profile, read the Relationships section, then
-        find that same person here.
+        record each person here.
       </p>
+
+      {/*
+        THE LIST COMES FIRST, the form that adds to it second. An admin opening
+        this panel is answering "what does WL show for this child, and does it
+        match?" - they read before they type. Putting the search at the top
+        invited them to record somebody who was already there.
+      */}
+      <RelationshipList
+        relations={relations}
+        loading={relationsLoading}
+        error={relationsError}
+        busyId={busyId}
+        onMakeRecipient={(id) => void makeRecipient(id)}
+        onRemove={(id, leavesNoRecipient) => void removeOne(id, leavesNoRecipient)}
+      />
 
       {/*
         TWO COLUMNS ACROSS THE FULL WIDTH, 2:1. The first version stretched the
@@ -436,7 +642,10 @@ function MappingForm({
             <input
               id={`q-${row.uid}`}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                clearReceipt();
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
@@ -550,7 +759,10 @@ function MappingForm({
             id={`type-${row.uid}`}
             value={type}
             options={options}
-            onChange={setType}
+            onChange={(next) => {
+              setType(next);
+              clearReceipt();
+            }}
           />
         </div>
       </div>
@@ -590,29 +802,38 @@ function MappingForm({
         <button
           type="button"
           onClick={() => void save()}
-          disabled={busy}
+          // DISABLED UNTIL SOMEBODY IS CHOSEN, rather than relying on save()'s
+          // own guard. The guard answers "Choose the parent first", which is
+          // the right words for an empty form - but the bug it was papering
+          // over was the opposite one, a selection that WAS set and invisible.
+          // A button that cannot be pressed says what is missing before the
+          // click rather than after it.
+          disabled={busy || chosen === null}
           className="rounded-[10px] bg-purple px-4 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-purple-600 disabled:opacity-50"
         >
           {busy ? "Saving…" : "Save link"}
         </button>
-        {row.relationship_type !== null ? (
-          <button
-            type="button"
-            onClick={() => void unmap()}
-            disabled={busy}
-            className="rounded-[10px] border border-line bg-surface px-4 py-2 text-[13px] font-semibold text-ink-soft shadow-sm transition hover:border-red-300 hover:text-red-700 disabled:opacity-50"
-          >
-            Remove link
-          </button>
-        ) : null}
         {/*
-          NO "Done" HERE. There was one, and it only collapsed the panel - the
-          same thing the row's own Close does. Two controls for one action, and
-          the redundant one sat beside "Save link" where its name implied it
-          saved: a click meant as "I am finished" would have discarded an
-          unsaved selection without a word. Closing stays on the row, where it
-          is the counterpart of the "Link parent" that opened it.
+          NO "Remove link" HERE ANY MORE. One button at the foot of a panel
+          listing three people does not say which one it removes, and before
+          0083 it did not have to - there was only ever one. Removal now sits on
+          each row of the list above, beside the person it removes.
         */}
+        {/*
+          "Close", NOT "Done". Done reads as "save and finish" beside a Save
+          button, and this saves nothing - it collapses the panel, exactly as
+          the row's own Close does. The list above can run to several people, so
+          the row's button is often scrolled away by the time the admin has
+          finished reading.
+        */}
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={busy}
+          className="rounded-[10px] border border-line bg-surface px-4 py-2 text-[13px] font-semibold text-ink-soft shadow-sm transition hover:border-purple hover:text-purple disabled:opacity-50"
+        >
+          Close
+        </button>
       </div>
     </div>
   );

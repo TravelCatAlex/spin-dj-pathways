@@ -10,11 +10,14 @@ import {
   relationshipLabel,
   rosterHref,
   optionStartingWith,
+  relationshipMore,
+  removalLeavesNoRecipient,
   saveWarning,
   totalForView,
   withPinnedRow,
   wlProfileUrl,
   type RelationshipOption,
+  type RelationshipRow,
   type RosterCounts,
   type RosterRow,
 } from '../app/lib/signoff-mapping';
@@ -457,6 +460,7 @@ const student = (uid: string, state: RosterRow['state'] = 'unmapped'): RosterRow
   relationship_type: null,
   can_sign: null,
   mapped_at: null,
+  relationship_count: 0,
   state,
 });
 
@@ -585,5 +589,88 @@ describe('finding an option by what was typed', () => {
   // first option.
   it('matches nothing on an empty string', () => {
     expect(optionStartingWith(opts, '')).toBe(-1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Several relationships per student (0083)
+//
+// A student may now hold several relationships with exactly one receiving the
+// form. The roster row shows THE RECIPIENT plus a count of the others, and
+// removing the recipient leaves the student held rather than promoting whoever
+// happens to remain.
+// ---------------------------------------------------------------------------
+
+function relation(
+  id: string,
+  over: Partial<RelationshipRow> = {},
+): RelationshipRow {
+  return {
+    id,
+    uid: 's1',
+    parent_uid: `p-${id}`,
+    parent_name: `Parent ${id}`,
+    parent_email: `${id}@example.com`,
+    relationship_type: 'parent',
+    can_sign: true,
+    is_recipient: false,
+    mapped_at: '2026-12-03T00:00:00Z',
+    ...over,
+  };
+}
+
+describe('the count of other relationships', () => {
+  // It counts the OTHERS: the row already names one of them.
+  it('says nothing when the student has one relationship', () => {
+    expect(relationshipMore(1)).toBe('');
+  });
+
+  it('counts everyone the row is not already showing', () => {
+    expect(relationshipMore(2)).toBe('+1');
+    expect(relationshipMore(3)).toBe('+2');
+    expect(relationshipMore(10)).toBe('+9');
+  });
+
+  // An unmapped student has no row to append to, and a negative is not a count.
+  it('says nothing for zero', () => {
+    expect(relationshipMore(0)).toBe('');
+    expect(relationshipMore(-1)).toBe('');
+  });
+});
+
+describe('removing a relationship', () => {
+  it('warns when the one leaving is the only recipient', () => {
+    const rows = [relation('a', { is_recipient: true }), relation('b')];
+    expect(removalLeavesNoRecipient(rows, 'a')).toBe(true);
+  });
+
+  // Removing a non-recipient does not change where the form goes, so the panel
+  // does not stop to ask.
+  it('does not warn when the one leaving does not receive', () => {
+    const rows = [relation('a', { is_recipient: true }), relation('b')];
+    expect(removalLeavesNoRecipient(rows, 'b')).toBe(false);
+  });
+
+  it('does not warn about a relationship that is not there', () => {
+    expect(removalLeavesNoRecipient([relation('a')], 'zzz')).toBe(false);
+  });
+
+  // The last relationship going is still the recipient going.
+  it('warns when the recipient is also the last relationship', () => {
+    expect(removalLeavesNoRecipient([relation('a', { is_recipient: true })], 'a')).toBe(true);
+  });
+
+  // THE CASE THAT CAUGHT A MUTATION. The recipient was removed earlier and two
+  // siblings remain, so the student is already held. Removing one of them
+  // changes nothing about where the form goes - there is nothing left to warn
+  // about, and warning here would train the admin to click through the dialog
+  // that matters.
+  it('does not warn when the student already has no recipient', () => {
+    const rows = [
+      relation('a', { relationship_type: 'sibling', can_sign: false }),
+      relation('b', { relationship_type: 'sibling', can_sign: false }),
+    ];
+    expect(removalLeavesNoRecipient(rows, 'a')).toBe(false);
+    expect(removalLeavesNoRecipient(rows, 'b')).toBe(false);
   });
 });
