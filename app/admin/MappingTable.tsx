@@ -408,6 +408,11 @@ function MappingForm({
     setCandidates(body.people ?? []);
     setLastQuery(query.trim());
     setSearched(true);
+    // THE OLD SELECTION BELONGED TO THE OLD RESULTS. Keeping it across a search
+    // left Save link pointing at somebody the admin could no longer see chosen
+    // - and, when the new search matched nobody, at somebody who was not on
+    // screen at all. Reported 3 Dec 2026.
+    setChosen(null);
   }
 
   // Fetched once per opened panel. `row.uid` is the dependency rather than
@@ -483,6 +488,11 @@ function MappingForm({
     setCandidates([]);
     setSearched(false);
     setQuery("");
+    // Cleared with the list it came from. Leaving it set meant the next Save
+    // link re-submitted the person just saved, which the database refuses as a
+    // duplicate - the admin saw "already recorded" about somebody they had not
+    // selected and could not see.
+    setChosen(null);
     // BACK TO THE DEFAULT, so the amber warning goes with the save it was
     // about. It is computed from `type` alone, so leaving the dropdown on
     // "Spouse" left "this student's lessons will be held" sitting under a green
@@ -792,7 +802,13 @@ function MappingForm({
         <button
           type="button"
           onClick={() => void save()}
-          disabled={busy}
+          // DISABLED UNTIL SOMEBODY IS CHOSEN, rather than relying on save()'s
+          // own guard. The guard answers "Choose the parent first", which is
+          // the right words for an empty form - but the bug it was papering
+          // over was the opposite one, a selection that WAS set and invisible.
+          // A button that cannot be pressed says what is missing before the
+          // click rather than after it.
+          disabled={busy || chosen === null}
           className="rounded-[10px] bg-purple px-4 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-purple-600 disabled:opacity-50"
         >
           {busy ? "Saving…" : "Save link"}
