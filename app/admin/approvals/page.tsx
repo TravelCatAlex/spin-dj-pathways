@@ -86,12 +86,28 @@ export default async function AdminApprovalsPage() {
         )}
       </p>
 
+      {/* SAID OUT LOUD WHEN IT IS ON, because a row that emails somewhere other
+          than the mapped parent looks identical to one that does not until you
+          read the field. An admin who has forgotten this is switched on would
+          otherwise have no reason to look. */}
+      {result.allowTestRecipient ? (
+        <p
+          className="mb-3 rounded-[12px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900"
+          role="status"
+        >
+          <strong className="font-semibold">Testing: you can send to another address.</strong> Fill
+          in &ldquo;Send to instead&rdquo; on a row and that lesson is emailed there rather than to
+          the parent. It is the real send &mdash; the lesson is marked sent and the parent will not
+          receive it afterwards, and reminders follow the address you typed.
+        </p>
+      ) : null}
+
       {result.lessons.length === 0 ? (
         <p className="rounded-[12px] border border-line bg-canvas px-4 py-3 text-[13px] text-ink-soft">
           No lesson is waiting for approval.
         </p>
       ) : (
-        <ApprovalQueue lessons={result.lessons} />
+        <ApprovalQueue lessons={result.lessons} allowTestRecipient={result.allowTestRecipient} />
       )}
     </Card>
   );

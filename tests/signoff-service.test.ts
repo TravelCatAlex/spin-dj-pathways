@@ -87,7 +87,7 @@ describe('fetchAwaiting', () => {
 
     const result = await fetchAwaiting(TARGET, impl);
 
-    expect(result).toEqual({ ok: true, requireApproval: true, lessons: [{ id: ID }] });
+    expect(result).toEqual({ ok: true, requireApproval: true, allowTestRecipient: false, lessons: [{ id: ID }] });
     expect(calls[0]?.url).toBe(URL_BASE);
     expect((calls[0]?.init?.headers as Record<string, string>).authorization).toBe(
       `Bearer ${TOKEN}`,
@@ -99,7 +99,7 @@ describe('fetchAwaiting', () => {
   it('treats a missing flag as approval being required', async () => {
     const { impl } = fakeFetch({ status: 200, body: { ok: true, lessons: [] } });
     const result = await fetchAwaiting(TARGET, impl);
-    expect(result).toEqual({ ok: true, requireApproval: true, lessons: [] });
+    expect(result).toEqual({ ok: true, requireApproval: true, allowTestRecipient: false, lessons: [] });
   });
 
   it('reads an explicit false as the gate being off', async () => {
@@ -189,5 +189,49 @@ describe('requestSend', () => {
   it('does not mistake an unreadable body for a successful send', async () => {
     const { impl } = fakeFetch({ status: 200, broken: true });
     expect(await requestSend(TARGET, ID, impl)).toEqual({ ok: false, reason: 'failed' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task 045: the flag that decides whether the address field is drawn
+// ---------------------------------------------------------------------------
+
+describe('fetchAwaiting - the chosen recipient flag (task 045)', () => {
+  it('carries the service’s answer across', async () => {
+    const { impl } = fakeFetch({
+      status: 200,
+      body: { ok: true, require_approval: true, allow_test_recipient: true, lessons: [] },
+    });
+
+    const result = await fetchAwaiting(TARGET, impl);
+
+    expect(result).toMatchObject({ ok: true, allowTestRecipient: true });
+  });
+
+  // THE SAFER SIDE OF THIS FLAG IS OFF, which is the opposite of
+  // `require_approval` above - and each default is deliberate. A service that
+  // has never heard of this setting must not have a field drawn for it.
+  it('treats an absent flag as off, not as on', async () => {
+    const { impl } = fakeFetch({
+      status: 200,
+      body: { ok: true, require_approval: true, lessons: [] },
+    });
+
+    const result = await fetchAwaiting(TARGET, impl);
+
+    expect(result).toMatchObject({ ok: true, allowTestRecipient: false });
+  });
+
+  it('treats anything but true as off', async () => {
+    for (const value of ['true', 1, null, {}]) {
+      const { impl } = fakeFetch({
+        status: 200,
+        body: { ok: true, require_approval: true, allow_test_recipient: value, lessons: [] },
+      });
+
+      const result = await fetchAwaiting(TARGET, impl);
+
+      expect(result, JSON.stringify(value)).toMatchObject({ allowTestRecipient: false });
+    }
   });
 });
