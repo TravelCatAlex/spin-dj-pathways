@@ -81,21 +81,6 @@ export function relationshipMore(total: number): string {
 }
 
 /**
- * The relationship that receives the form, or undefined when none does.
- *
- * NOT "the first" and not "the newest". The Parent column answers one question
- * — where does this student's sign-off go — and a student can hold several
- * relationships while none of them receives, which is what removing the
- * recipient leaves behind. Undefined is that state, and it is not the same as
- * having no relationships at all.
- */
-export function recipientOf(
-  relations: readonly RelationshipRow[],
-): RelationshipRow | undefined {
-  return relations.find((r) => r.is_recipient);
-}
-
-/**
  * Would removing this relationship leave the student with nobody to send to?
  *
  * The panel asks before removing a recipient, because the consequence is

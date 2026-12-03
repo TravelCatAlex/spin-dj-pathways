@@ -10,7 +10,6 @@ import {
   relationshipLabel,
   rosterHref,
   optionStartingWith,
-  recipientOf,
   relationshipMore,
   removalLeavesNoRecipient,
   saveWarning,
@@ -636,27 +635,6 @@ describe('the count of other relationships', () => {
   it('says nothing for zero', () => {
     expect(relationshipMore(0)).toBe('');
     expect(relationshipMore(-1)).toBe('');
-  });
-});
-
-describe('which relationship receives', () => {
-  // THE POINT OF THE WHOLE MIGRATION. Showing the first-recorded relationship
-  // would answer "where does this student's sign-off go" with a sibling.
-  it('finds the recipient, not the first recorded', () => {
-    const rows = [
-      relation('a', { relationship_type: 'sibling', can_sign: false }),
-      relation('b', { is_recipient: true }),
-      relation('c'),
-    ];
-    expect(recipientOf(rows)?.id).toBe('b');
-  });
-
-  it('is undefined when relationships exist but none receives', () => {
-    expect(recipientOf([relation('a'), relation('b')])).toBeUndefined();
-  });
-
-  it('is undefined when there are no relationships at all', () => {
-    expect(recipientOf([])).toBeUndefined();
   });
 });
 
