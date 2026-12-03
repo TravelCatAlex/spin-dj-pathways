@@ -1,0 +1,189 @@
+/**
+ * THE APPROVAL QUEUE, READ FROM THE ROYALTY SERVICE (royalty-reporting task 044,
+ * ticket HRRAFEBAV-183).
+ *
+ * ================ WHY THE PORTAL DOES NOT BUILD THE QUEUE ITSELF ================
+ * It could. `lesson_signoff` is a table, and a SECURITY DEFINER function would
+ * hand these rows over the same way `signoff_admin_roster` hands over the roster.
+ *
+ * It must not, because of ONE COLUMN THAT IS NOT A COLUMN: the prefilled Jotform
+ * link. SMTP, the email body and the link builder all live in the royalty
+ * service. A second builder here would be the same rule written twice in two
+ * repositories, free to drift - and the failure that drift produces is the exact
+ * failure a review gate exists to prevent: THE ADMIN APPROVES A LINK THAT LOOKS
+ * RIGHT WHILE A DIFFERENT ONE IS EMAILED. Nothing in this portal would notice.
+ *
+ * So the service builds the link with the code that sends it, and this file
+ * carries the finished row across. The channel is needed anyway for the
+ * immediate send, so the read costs one method rather than a new mechanism. It
+ * also keeps the Jotform host in one service's configuration.
+ * ===============================================================================
+ *
+ * THE TOKEN NEVER REACHES THE BROWSER. It is read from the environment inside
+ * these functions, which only ever run on the server - the route handlers
+ * beside them are the browser's whole view of this. The service knows a token,
+ * not a human; the portal's own session check is what says "an admin asked".
+ *
+ * WHICH MEANS THE PORTAL'S CHECK IS THE ONLY GATE ON THIS DATA. The service
+ * reads these lessons as service_role, so RLS is not behind it the way it is
+ * behind every other admin read here. A route that forgot `currentIsAdmin()`
+ * would serve one family's lesson details to any signed-in student.
+ *
+ * NEVER THROWS. Every failure becomes a typed result, because a queue the admin
+ * cannot read must say so on the page rather than replace it with a stack trace.
+ */
+
+/** Long enough for a cold start on the service, short enough that a click answers. */
+const TIMEOUT_MS = 8000;
+
+/** One lesson awaiting release, exactly as the service sends it. */
+export interface AwaitingLesson {
+  readonly id: string;
+  readonly k_visit: string;
+  readonly lesson_date: string | null;
+  readonly lesson_time: string | null;
+  readonly student_name: string | null;
+  readonly teacher_name: string | null;
+  readonly course_code: string;
+  readonly fi_title: string | null;
+  readonly parent_name: string | null;
+  readonly parent_email: string | null;
+  readonly relationship_type: string | null;
+  readonly url: string | null;
+}
+
+export type QueueResult =
+  | { readonly ok: true; readonly requireApproval: boolean; readonly lessons: AwaitingLesson[] }
+  /** Named so the page can say which: not-configured here, or over there. */
+  | { readonly ok: false; readonly reason: 'not-configured' | 'unreachable' | 'refused' };
+
+export type SendResult =
+  | { readonly ok: true }
+  /**
+   * The service answered, and the answer was no. `kind` is its own word for it
+   * (`not-attended`, `no-parent`, `missing-detail`, `not-due`), shown to the
+   * admin as itself - "this lesson is no longer attended" is a different thing
+   * to know from "something went wrong".
+   */
+  | { readonly ok: false; readonly reason: 'refused'; readonly kind: string }
+  /** The approval is recorded; the send did not happen HERE. The pass will do it. */
+  | { readonly ok: false; readonly reason: 'not-configured' | 'unreachable' | 'failed' };
+
+/**
+ * The service URL for the queue, or for one lesson's send.
+ *
+ * Pure and exported so the joining is tested without a network: a base with a
+ * trailing slash, or one already carrying a path, must not produce `//` or lose
+ * the path. A host is configuration and never appears in source.
+ */
+export function serviceUrl(base: string, id?: string): string {
+  const trimmed = base.trim().replace(/\/+$/, '');
+  return id === undefined ? trimmed : `${trimmed}?id=${encodeURIComponent(id)}`;
+}
+
+interface Target {
+  readonly url: string;
+  readonly token: string;
+}
+
+/** The configured target, or null. Unset means unconfigured, never a guess. */
+export function serviceTarget(
+  env: Record<string, string | undefined> = process.env,
+): Target | null {
+  const url = (env['SIGNOFF_SERVICE_URL'] ?? '').trim();
+  const token = (env['SIGNOFF_SERVICE_TOKEN'] ?? '').trim();
+  if (url === '' || token === '') return null;
+  return { url, token };
+}
+
+/** Everything awaiting an admin, or why it could not be read. */
+export async function fetchAwaiting(
+  target: Target | null,
+  fetchImpl: typeof fetch = fetch,
+): Promise<QueueResult> {
+  if (target === null) return { ok: false, reason: 'not-configured' };
+
+  let res: Response;
+  try {
+    res = await fetchImpl(serviceUrl(target.url), {
+      method: 'GET',
+      headers: { authorization: `Bearer ${target.token}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    // No URL and no token in the log: only that it could not be reached.
+    console.error('signoff_queue', { outcome: 'unreachable' });
+    return { ok: false, reason: 'unreachable' };
+  }
+
+  if (res.status === 503) return { ok: false, reason: 'not-configured' };
+  if (!res.ok) {
+    console.error('signoff_queue', { outcome: 'refused', status: res.status });
+    return { ok: false, reason: 'refused' };
+  }
+
+  try {
+    const body = (await res.json()) as {
+      require_approval?: unknown;
+      lessons?: unknown;
+    };
+    return {
+      ok: true,
+      // Absent is treated as ON, matching the service's own default: a page that
+      // guessed "off" would tell the admin nothing is being held when it is.
+      requireApproval: body.require_approval !== false,
+      lessons: Array.isArray(body.lessons) ? (body.lessons as AwaitingLesson[]) : [],
+    };
+  } catch {
+    console.error('signoff_queue', { outcome: 'unreadable' });
+    return { ok: false, reason: 'refused' };
+  }
+}
+
+/**
+ * Asks the service to email one lesson now.
+ *
+ * CALLED AFTER THE APPROVAL IS ALREADY RECORDED, and every failure here is
+ * therefore survivable: the lesson is approved, and the service's release pass
+ * sends it on its next run with nobody re-clicking. That is why nothing in this
+ * function retries and nothing throws.
+ */
+export async function requestSend(
+  target: Target | null,
+  id: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<SendResult> {
+  if (target === null) return { ok: false, reason: 'not-configured' };
+
+  let res: Response;
+  try {
+    res = await fetchImpl(serviceUrl(target.url, id), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${target.token}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    console.error('signoff_send', { outcome: 'unreachable' });
+    return { ok: false, reason: 'unreachable' };
+  }
+
+  let body: { ok?: unknown; kind?: unknown } = {};
+  try {
+    body = (await res.json()) as { ok?: unknown; kind?: unknown };
+  } catch {
+    body = {};
+  }
+
+  if (res.ok && body.ok === true) return { ok: true };
+
+  // A 200 with ok:false is the service refusing this particular lesson, and the
+  // admin is told which refusal. Anything else is a failure of the call.
+  if (res.status === 200 && typeof body.kind === 'string') {
+    return { ok: false, reason: 'refused', kind: body.kind };
+  }
+  if (res.status === 503) return { ok: false, reason: 'not-configured' };
+  console.error('signoff_send', { outcome: 'failed', status: res.status });
+  return { ok: false, reason: 'failed' };
+}
