@@ -803,9 +803,64 @@ function MappingForm({
         from the list of people above it, which is the other half of this panel.
       */}
       <div className="rounded-[12px] border border-line bg-canvas p-3.5">
-        <p className="mb-2.5 text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
-          Add someone
-        </p>
+        {/*
+          THE TWO WAYS TO NAME A PARENT ARE BOTH ON SCREEN, BEFORE EITHER IS
+          USED (asked for 9 Dec 2026).
+
+          The typed route arrived as a one-line link under the search box -
+          "Not a WellnessLiving client? Type their name and email instead" - in
+          muted 12px, below the fold of the eye's path from the field to the
+          Search button. An admin who had never been told it existed would not
+          find it, which for this feature is the whole game: the studio was
+          creating WellnessLiving profiles nobody needed precisely because the
+          alternative was invisible.
+
+          A SEGMENTED CONTROL, NOT TWO BUTTONS. The two routes are mutually
+          exclusive - the database permits parent_uid OR parent_email, never
+          both - and a segmented control is the shape that says "pick one of
+          these" rather than "do one of these". It also shows which one you are
+          on, which the link could not: with the typed form open there was
+          nothing saying why the search had gone.
+
+          It changes nothing about what either route does. The buttons call
+          startTyping and stopTyping, the same two functions the link called.
+        */}
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
+            Add someone
+          </p>
+
+          <div
+            role="group"
+            aria-label="How to name the parent"
+            className="flex rounded-[10px] border border-line bg-surface p-0.5"
+          >
+            <button
+              type="button"
+              onClick={stopTyping}
+              aria-pressed={!typing}
+              className={
+                !typing
+                  ? "rounded-[8px] bg-purple px-3 py-1.5 text-[12px] font-bold text-white"
+                  : "rounded-[8px] px-3 py-1.5 text-[12px] font-semibold text-ink-soft transition hover:text-purple"
+              }
+            >
+              Search WellnessLiving
+            </button>
+            <button
+              type="button"
+              onClick={startTyping}
+              aria-pressed={typing}
+              className={
+                typing
+                  ? "rounded-[8px] bg-purple px-3 py-1.5 text-[12px] font-bold text-white"
+                  : "rounded-[8px] px-3 py-1.5 text-[12px] font-semibold text-ink-soft transition hover:text-purple"
+              }
+            >
+              Type name and email
+            </button>
+          </div>
+        </div>
         {/*
           A GRID, NOT A FLEX ROW, AND THAT IS WHAT MAKES BOTH THINGS POSSIBLE
           (9 Dec 2026). The search and the relationship share one line, 2:1 -
@@ -911,25 +966,17 @@ function MappingForm({
           ) : null}
 
           {/*
-            OFFERED WITHOUT SEARCHING FIRST, because an admin working down a
-            list of addresses the studio sent already knows WL has no profile
-            for these people. Making them search for a name they know is absent,
-            once per parent, is the kind of friction that ends in somebody
-            creating 200 WellnessLiving profiles nobody needs - which is the
-            thing the studio asked us to avoid (9 Dec 2026).
+            THE FOOTNOTE LINK THAT USED TO LIVE HERE IS GONE (9 Dec 2026). It
+            said "Not a WellnessLiving client? Type their name and email
+            instead" in muted 12px and was the only standing way in. The
+            segmented control at the top of this block now says it in a shape
+            that cannot be read as a footnote, and two controls doing one thing
+            is how one of them drifts.
+
+            The offer inside the no-match message above stays: that one is not a
+            duplicate but an answer to what just happened, at the moment it
+            happens.
           */}
-          {!typing ? (
-            <p className="mt-2 text-[12px] text-muted md:col-start-1">
-              Not a WellnessLiving client?{" "}
-              <button
-                type="button"
-                onClick={startTyping}
-                className="font-semibold text-purple hover:underline"
-              >
-                Type their name and email instead
-              </button>
-            </p>
-          ) : null}
 
           {/*
             THE TYPED FALLBACK. Three fields, one of them required.
@@ -943,17 +990,16 @@ function MappingForm({
           */}
           {typing ? (
             <div className="mt-3 overflow-hidden rounded-[10px] border border-line bg-surface md:col-span-2">
-              <div className="flex items-baseline justify-between gap-2 border-b border-line bg-canvas px-3 py-2">
+              {/*
+                NO "Search WellnessLiving instead" LINK IN THIS HEADER ANY MORE.
+                The segmented control sits directly above this card and already
+                shows which route is active; a second way back, three inches
+                below the first, is a second thing to keep in step with it.
+              */}
+              <div className="border-b border-line bg-canvas px-3 py-2">
                 <p className="text-[12px] font-bold text-ink">
                   A parent with no WellnessLiving profile
                 </p>
-                <button
-                  type="button"
-                  onClick={stopTyping}
-                  className="shrink-0 text-[12px] font-semibold text-purple hover:underline"
-                >
-                  Search WellnessLiving instead
-                </button>
               </div>
               <div className="px-3 pb-3 pt-2.5">
 
