@@ -418,6 +418,52 @@ function MappingForm({
 
   const warning = saveWarning(type, options);
 
+  /*
+    THE RELATIONSHIP FIELD, DEFINED ONCE AND PLACED TWICE (9 Dec 2026).
+
+    It belongs beside the search, where both are one line tall and a dropdown
+    holding one word does not deserve the width of the card. It cannot stay
+    there when the typed form is open: that form is five controls tall, and the
+    select would be stranded at the top right with a hand's width of empty card
+    under it, which is what this panel looked like before today.
+
+    So it sits beside the search while searching, and under the typed card while
+    typing. One definition rather than two copies, because two copies of a
+    control wired to the same state is how one of them quietly stops being
+    wired.
+  */
+  const relationshipField = (
+    <>
+      <label
+        htmlFor={`type-${row.uid}`}
+        className="mb-1 block text-[12px] font-semibold text-ink-soft"
+      >
+        Relationship in WellnessLiving
+      </label>
+      {/*
+        A LISTBOX, NOT A <select>. The closed control was already made to match
+        the name field, but a browser draws the OPEN list itself - the operating
+        system's highlight, corners and font - and no CSS reaches it. Beside a
+        panel of rounded borders and brand purple it read as a control borrowed
+        from another application.
+
+        RelationshipSelect implements the listbox pattern rather than an
+        approximation, so the keyboard behaviour, type-to-select and
+        screen-reader support a native select gave for free are owned here
+        instead of lost. See that file for what it does and does not copy.
+      */}
+      <RelationshipSelect
+        id={`type-${row.uid}`}
+        value={type}
+        options={options}
+        onChange={(next) => {
+          setType(next);
+          clearReceipt();
+        }}
+      />
+    </>
+  );
+
   /**
    * Start a new entry: the last receipt stops being true the moment the admin
    * begins typing the next person, and a stale green message above a form they
@@ -760,7 +806,21 @@ function MappingForm({
         <p className="mb-2.5 text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
           Add someone
         </p>
-        <div>
+        {/*
+          A GRID, NOT A FLEX ROW, AND THAT IS WHAT MAKES BOTH THINGS POSSIBLE
+          (9 Dec 2026). The search and the relationship share one line, 2:1 -
+          across the whole card the search field read as though it wanted a
+          paragraph, when what goes in it is a name.
+
+          But the typed-parent form cannot sit in a 2fr column: it is five
+          controls tall, and the relationship select beside it was stranded at
+          the top right over a hand's width of empty card. A grid lets each
+          child say where it goes, so the search keeps column one, the
+          relationship keeps column two of the same row, the results stay under
+          the field that produced them, and the typed form spans both columns
+          with the relationship following underneath it.
+        */}
+        <div className="md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] md:items-start md:gap-x-3">
           {/*
             THE SEARCH GOES AWAY WHILE THE TYPED FORM IS OPEN (9 Dec 2026).
             Leaving it on screen offered two ways to name one parent at the same
@@ -774,7 +834,7 @@ function MappingForm({
             rather than being a third control to notice.
           */}
           {!typing ? (
-            <>
+            <div className="md:col-start-1 md:row-start-1">
               <label
                 htmlFor={`q-${row.uid}`}
                 className="mb-1 block text-[12px] font-semibold text-ink-soft"
@@ -806,7 +866,13 @@ function MappingForm({
                   Search
                 </button>
               </div>
-            </>
+            </div>
+          ) : null}
+
+          {!typing ? (
+            <div className="mt-3 md:col-start-2 md:row-start-1 md:mt-0">
+              {relationshipField}
+            </div>
           ) : null}
 
           {/*
@@ -824,7 +890,7 @@ function MappingForm({
             in the schema since 0075 and unreachable from here until task 046.
           */}
           {searched && candidates.length === 0 && !typing ? (
-            <div className="mt-3 text-[13px] text-ink-soft">
+            <div className="mt-3 text-[13px] text-ink-soft md:col-start-1">
               <p>
                 Nobody matched &ldquo;{lastQuery}&rdquo;. Try their email address,
                 or the uid from their WellnessLiving profile.
@@ -853,7 +919,7 @@ function MappingForm({
             thing the studio asked us to avoid (9 Dec 2026).
           */}
           {!typing ? (
-            <p className="mt-2 text-[12px] text-muted">
+            <p className="mt-2 text-[12px] text-muted md:col-start-1">
               Not a WellnessLiving client?{" "}
               <button
                 type="button"
@@ -876,7 +942,7 @@ function MappingForm({
             warning alone.
           */}
           {typing ? (
-            <div className="mt-3 overflow-hidden rounded-[10px] border border-line bg-surface">
+            <div className="mt-3 overflow-hidden rounded-[10px] border border-line bg-surface md:col-span-2">
               <div className="flex items-baseline justify-between gap-2 border-b border-line bg-canvas px-3 py-2">
                 <p className="text-[12px] font-bold text-ink">
                   A parent with no WellnessLiving profile
@@ -993,7 +1059,7 @@ function MappingForm({
           ) : null}
 
           {candidates.length > 0 ? (
-            <ul className="mt-3 max-h-56 divide-y divide-line overflow-y-auto rounded-[10px] border border-line">
+            <ul className="mt-3 max-h-56 divide-y divide-line overflow-y-auto rounded-[10px] border border-line md:col-start-1">
               {candidates.map((c) => (
                 <li key={c.uid} className="flex items-start gap-2 hover:bg-canvas">
                   <label className="flex flex-1 cursor-pointer items-start gap-2 px-3 py-2">
@@ -1056,41 +1122,14 @@ function MappingForm({
         </div>
 
         {/*
-          CAPPED, NOT STRETCHED. A dropdown holding one word from a list of ten
-          does not need the width of the card - a full-width control reads as
-          though it expects a sentence. It sits under the person it describes
-          because it is the second half of one statement: "this person is the
-          student's parent".
+          ONLY WHILE TYPING. Searching puts this beside the search field, where
+          it belongs; the typed form is too tall to sit next to anything, so it
+          follows underneath - capped, because a dropdown holding one word from
+          a list of ten does not need the width of the card.
         */}
-        <div className="mt-3.5 max-w-[280px]">
-          <label
-            htmlFor={`type-${row.uid}`}
-            className="mb-1 block text-[12px] font-semibold text-ink-soft"
-          >
-            Relationship in WellnessLiving
-          </label>
-          {/*
-            A LISTBOX, NOT A <select>. The closed control was already made to
-            match the name field, but a browser draws the OPEN list itself -
-            the operating system's highlight, corners and font - and no CSS
-            reaches it. Beside a panel of rounded borders and brand purple it
-            read as a control borrowed from another application.
-
-            RelationshipSelect implements the listbox pattern rather than an
-            approximation, so the keyboard behaviour, type-to-select and
-            screen-reader support a native select gave for free are owned here
-            instead of lost. See that file for what it does and does not copy.
-          */}
-          <RelationshipSelect
-            id={`type-${row.uid}`}
-            value={type}
-            options={options}
-            onChange={(next) => {
-              setType(next);
-              clearReceipt();
-            }}
-          />
-        </div>
+        {typing ? (
+          <div className="mt-3.5 max-w-[280px]">{relationshipField}</div>
+        ) : null}
       </div>
 
       {warning.level !== "none" ? (
