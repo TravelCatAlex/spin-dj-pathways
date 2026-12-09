@@ -1060,7 +1060,15 @@ function MappingForm({
                 </div>
               </div>
 
-              <div className="mt-2">
+              {/*
+                THE SECOND ROW IS EMAIL AND RELATIONSHIP, 2:1 (9 Dec 2026).
+                First and last name already shared a row, so the card read as
+                two tidy halves and then two full-width controls under them,
+                with the relationship select marooned below the card entirely.
+                Four fields, two rows, one shape.
+              */}
+              <div className="mt-2 flex flex-wrap gap-3">
+                <div className="min-w-[220px] flex-[2]">
                 <label
                   htmlFor={`te-${row.uid}`}
                   className="mb-1 block text-[12px] font-semibold text-ink-soft"
@@ -1086,6 +1094,9 @@ function MappingForm({
                   placeholder="parent@example.com"
                   className="w-full rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-purple"
                 />
+                </div>
+
+                <div className="min-w-[180px] flex-1">{relationshipField}</div>
               </div>
 
               {/*
@@ -1168,14 +1179,12 @@ function MappingForm({
         </div>
 
         {/*
-          ONLY WHILE TYPING. Searching puts this beside the search field, where
-          it belongs; the typed form is too tall to sit next to anything, so it
-          follows underneath - capped, because a dropdown holding one word from
-          a list of ten does not need the width of the card.
+          THE RELATIONSHIP IS NEVER OUT HERE ANY MORE (9 Dec 2026). It sat under
+          the typed card for one afternoon, which was better than beside it but
+          still left the card's own last row half empty with the field that
+          finishes it floating below. Both routes now carry it inline: beside
+          the search, or beside the email address.
         */}
-        {typing ? (
-          <div className="mt-3.5 max-w-[280px]">{relationshipField}</div>
-        ) : null}
       </div>
 
       {warning.level !== "none" ? (
