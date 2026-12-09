@@ -98,7 +98,7 @@ export default function RelationshipList({
               <span className="text-[13px]">
                 {r.parent_uid === null ? (
                   <span className="text-ink">
-                    {r.parent_name || "(typed address)"}
+                    {r.parent_name || "(no name given)"}
                   </span>
                 ) : (
                   <a
@@ -114,6 +114,23 @@ export default function RelationshipList({
                   {" "}
                   &middot; {relationshipLabel(r.relationship_type)}
                 </span>
+                {/*
+                  WHICH KIND OF MAPPING THIS IS, and it has to be visible from
+                  here. Since task 046 a typed row can carry a name (0089), so
+                  it reads exactly like a WL parent - and the two age
+                  differently: a WL parent's address is re-read from their
+                  profile every time a form is sent, while this one is a stored
+                  copy that nothing will ever update. The only symptom of a
+                  stale one is a form nobody receives, so the admin needs to be
+                  able to find them deliberately rather than discover them.
+
+                  NOT A BADGE. The studio asked for the pills to go on 3 Dec
+                  2026; this is quiet text in the row's own sentence, like
+                  "receives the form" beside it.
+                */}
+                {r.parent_uid === null ? (
+                  <span className="text-muted"> &middot; typed address</span>
+                ) : null}
                 {r.is_recipient ? (
                   <span className="font-semibold text-purple">
                     {" "}

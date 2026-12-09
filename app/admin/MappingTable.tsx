@@ -13,9 +13,11 @@ import type {
 } from "../lib/signoff-mapping";
 import {
   fiSummary,
+  readyTypedParent,
   relationshipLabel,
   relationshipMore,
   saveWarning,
+  typedParentReceipt,
   withPinnedRow,
   wlProfileUrl,
 } from "../lib/signoff-mapping";
@@ -363,6 +365,19 @@ function MappingForm({
   const [searched, setSearched] = useState(false);
   const [lastQuery, setLastQuery] = useState("");
   const [chosen, setChosen] = useState<Candidate | null>(null);
+  /**
+   * The admin is naming a parent WellnessLiving does not have (task 046).
+   *
+   * ONE FLAG, NOT TWO FORMS SIDE BY SIDE. The database permits exactly one of
+   * parent_uid and parent_email, so a screen that shows both ways at once has
+   * to answer "which wins" - and would answer it differently from the check
+   * constraint sooner or later. Switching the flag clears the other way's
+   * state, so there is no reachable screen where both are filled in.
+   */
+  const [typing, setTyping] = useState(false);
+  const [typedEmail, setTypedEmail] = useState("");
+  const [typedFirst, setTypedFirst] = useState("");
+  const [typedLast, setTypedLast] = useState("");
   const [type, setType] = useState<string>(row.relationship_type ?? "parent");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -378,6 +393,31 @@ function MappingForm({
   function clearReceipt() {
     if (saved !== null) setSaved(null);
     if (error !== null) setError(null);
+  }
+
+  /**
+   * Switch to typing the parent in, or back to searching for them.
+   *
+   * EACH DIRECTION DROPS THE OTHER'S ANSWER, deliberately. Leaving a chosen
+   * person set while the typed form is open would send both to a route that
+   * refuses both, and - worse - would do it over a selection the admin can no
+   * longer see. Leaving a typed address behind when they go back to searching
+   * is the same mistake pointing the other way.
+   */
+  function startTyping() {
+    clearReceipt();
+    setTyping(true);
+    setChosen(null);
+    setCandidates([]);
+    setSearched(false);
+  }
+
+  function stopTyping() {
+    clearReceipt();
+    setTyping(false);
+    setTypedEmail("");
+    setTypedFirst("");
+    setTypedLast("");
   }
 
   async function search() {
@@ -451,20 +491,56 @@ function MappingForm({
   }, [row.uid]);
 
   async function save() {
-    if (chosen === null) {
-      setError("Choose the parent first.");
-      return;
+    // WHO IS BEING SAVED, AND HOW THEY WERE NAMED, decided once here rather
+    // than at each of the three places below that need it. The two branches
+    // produce the same two things - a body and a line to show the admin - so
+    // the rest of this function does not care which way was used.
+    let naming: { body: Record<string, string>; who: string };
+
+    if (typing) {
+      const ready = readyTypedParent({
+        email: typedEmail,
+        firstName: typedFirst,
+        lastName: typedLast,
+      });
+      // The SAME check the route runs, so the message is the same whichever
+      // door the request came through - and the admin reads it without a round
+      // trip.
+      if (!ready.ok) {
+        setError(ready.problem);
+        return;
+      }
+      naming = {
+        body: {
+          uid: row.uid,
+          parent_email: ready.typed.email,
+          parent_first_name: ready.typed.firstName,
+          parent_last_name: ready.typed.lastName,
+          relationship_type: type,
+        },
+        who: typedParentReceipt(ready.typed),
+      };
+    } else {
+      if (chosen === null) {
+        setError("Choose the parent first.");
+        return;
+      }
+      naming = {
+        body: {
+          uid: row.uid,
+          parent_uid: chosen.uid,
+          relationship_type: type,
+        },
+        who: chosen.full_name || chosen.uid,
+      };
     }
+
     setBusy(true);
     setError(null);
     const response = await fetch("/api/v1/admin/parent-mapping", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        uid: row.uid,
-        parent_uid: chosen.uid,
-        relationship_type: type,
-      }),
+      body: JSON.stringify(naming.body),
     });
     setBusy(false);
     const body = (await response.json()) as {
@@ -482,12 +558,15 @@ function MappingForm({
     // parent is recorded, so the next render of that view correctly does not
     // contain them. The receipt below is the confirmation, the row is pinned at
     // its position by the caller, and the counts update behind it.
-    setSaved(
-      `${chosen.full_name || chosen.uid} saved as ${relationshipLabel(type)}.`,
-    );
+    setSaved(`${naming.who} saved as ${relationshipLabel(type)}.`);
     setCandidates([]);
     setSearched(false);
     setQuery("");
+    // The typed form closes with the save, like the search results clear with
+    // it: an address left in the fields reads as the next person half-entered,
+    // and pressing Save again would ask the database to record the same
+    // address twice.
+    if (typing) stopTyping();
     // Cleared with the list it came from. Leaving it set meant the next Save
     // link re-submitted the person just saved, which the database refuses as a
     // duplicate - the admin saw "already recorded" about somebody they had not
@@ -671,13 +750,165 @@ function MappingForm({
             dropdown, which reads as though the two are related - and the
             dropdown applies to whichever person you pick, not to the list.
           */}
-          {searched && candidates.length === 0 ? (
-            <p className="mt-3 text-[13px] text-ink-soft">
-              Nobody matched &ldquo;{lastQuery}&rdquo;. Try their email address, or
-              the uid from their WellnessLiving profile. The parent must already be
-              a WellnessLiving client &mdash; if they are not, there is nobody here
-              to point at.
+          {/*
+            THE DEAD END IS NOW THE DOOR. This message used to finish "if they
+            are not, there is nobody here to point at" - true of the search, and
+            the end of the road for the admin reading it: that student's lessons
+            stayed held with nothing they could do. The typed fallback has been
+            in the schema since 0075 and unreachable from here until task 046.
+          */}
+          {searched && candidates.length === 0 && !typing ? (
+            <div className="mt-3 text-[13px] text-ink-soft">
+              <p>
+                Nobody matched &ldquo;{lastQuery}&rdquo;. Try their email address,
+                or the uid from their WellnessLiving profile.
+              </p>
+              <p className="mt-2">
+                If this parent is not a WellnessLiving client at all, there is
+                nobody here to point at &mdash;{" "}
+                <button
+                  type="button"
+                  onClick={startTyping}
+                  className="font-semibold text-purple hover:underline"
+                >
+                  record them by email address instead
+                </button>
+                .
+              </p>
+            </div>
+          ) : null}
+
+          {/*
+            OFFERED WITHOUT SEARCHING FIRST, because an admin working down a
+            list of addresses the studio sent already knows WL has no profile
+            for these people. Making them search for a name they know is absent,
+            once per parent, is the kind of friction that ends in somebody
+            creating 200 WellnessLiving profiles nobody needs - which is the
+            thing the studio asked us to avoid (9 Dec 2026).
+          */}
+          {!typing ? (
+            <p className="mt-2 text-[12px] text-muted">
+              Not a WellnessLiving client?{" "}
+              <button
+                type="button"
+                onClick={startTyping}
+                className="font-semibold text-purple hover:underline"
+              >
+                Type their name and email instead
+              </button>
             </p>
+          ) : null}
+
+          {/*
+            THE TYPED FALLBACK. Three fields, one of them required.
+          */}
+          {typing ? (
+            <div className="mt-3 rounded-[10px] border border-amber-200 bg-amber-50 px-3 py-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-[12px] font-semibold text-amber-900">
+                  A parent with no WellnessLiving profile
+                </p>
+                <button
+                  type="button"
+                  onClick={stopTyping}
+                  className="text-[12px] font-semibold text-purple hover:underline"
+                >
+                  Search WellnessLiving instead
+                </button>
+              </div>
+
+              {/*
+                SAID PLAINLY, BECAUSE THE ADMIN IS TAKING ON A JOB. Every other
+                address on this page is read live from WellnessLiving every time
+                a form is sent, so it cannot go stale. This one is a copy WL does
+                not own: if the family changes it, nothing in this system will
+                ever learn, and the only symptom is a form nobody receives.
+              */}
+              <p className="mt-1 text-[12px] leading-relaxed text-amber-900">
+                This address is stored here, not read from WellnessLiving, so
+                nothing will update it if the family changes it. Prefer the
+                search whenever WellnessLiving has the person.
+              </p>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                <div className="min-w-[140px] flex-1">
+                  <label
+                    htmlFor={`tf-${row.uid}`}
+                    className="mb-1 block text-[12px] font-semibold text-ink-soft"
+                  >
+                    First name
+                  </label>
+                  <input
+                    id={`tf-${row.uid}`}
+                    value={typedFirst}
+                    onChange={(e) => {
+                      setTypedFirst(e.target.value);
+                      clearReceipt();
+                    }}
+                    placeholder="Tara"
+                    className="w-full rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-purple"
+                  />
+                </div>
+                <div className="min-w-[140px] flex-1">
+                  <label
+                    htmlFor={`tl-${row.uid}`}
+                    className="mb-1 block text-[12px] font-semibold text-ink-soft"
+                  >
+                    Last name
+                  </label>
+                  <input
+                    id={`tl-${row.uid}`}
+                    value={typedLast}
+                    onChange={(e) => {
+                      setTypedLast(e.target.value);
+                      clearReceipt();
+                    }}
+                    placeholder="Deegan"
+                    className="w-full rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-purple"
+                  />
+                </div>
+              </div>
+
+              <div className="mt-2">
+                <label
+                  htmlFor={`te-${row.uid}`}
+                  className="mb-1 block text-[12px] font-semibold text-ink-soft"
+                >
+                  Email address
+                </label>
+                <input
+                  id={`te-${row.uid}`}
+                  type="email"
+                  value={typedEmail}
+                  onChange={(e) => {
+                    setTypedEmail(e.target.value);
+                    clearReceipt();
+                  }}
+                  onKeyDown={(e) => {
+                    // Enter saves here, where in the search field it searches.
+                    // Both do the obvious thing for the field they are in.
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void save();
+                    }
+                  }}
+                  placeholder="parent@example.com"
+                  className="w-full rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-purple"
+                />
+              </div>
+
+              {/*
+                THE NAME IS OPTIONAL AND THE ADDRESS IS NOT, and the admin is
+                told which is which. The address is how the form arrives; the
+                name only decides whether it opens "Hello Tara," or "Hello,".
+                Holding a child's lessons for want of a display name would be
+                the wrong trade.
+              */}
+              <p className="mt-2 text-[12px] text-amber-900">
+                The email address is required. The name is optional &mdash;
+                without it the sign-off email opens &ldquo;Hello,&rdquo;.
+              </p>
+            </div>
           ) : null}
 
           {candidates.length > 0 ? (
@@ -689,7 +920,14 @@ function MappingForm({
                       type="radio"
                       name={`parent-${row.uid}`}
                       checked={chosen?.uid === c.uid}
-                      onChange={() => setChosen(c)}
+                      onChange={() => {
+                        setChosen(c);
+                        // Choosing a WL client IS the other way of naming the
+                        // parent. Leaving the typed form open beside a ticked
+                        // radio would offer the admin two answers to one
+                        // question, and only one of them can be saved.
+                        if (typing) stopTyping();
+                      }}
                       className="mt-1"
                     />
                     <span className="text-[13px]">
@@ -808,7 +1046,10 @@ function MappingForm({
           // over was the opposite one, a selection that WAS set and invisible.
           // A button that cannot be pressed says what is missing before the
           // click rather than after it.
-          disabled={busy || chosen === null}
+          // DISABLED UNTIL THE PARENT IS NAMED EITHER WAY. `chosen === null`
+          // alone kept the button dead through the whole typed path, which has
+          // no selection to make and never will.
+          disabled={busy || (typing ? typedEmail.trim() === "" : chosen === null)}
           className="rounded-[10px] bg-purple px-4 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-purple-600 disabled:opacity-50"
         >
           {busy ? "Saving…" : "Save link"}
