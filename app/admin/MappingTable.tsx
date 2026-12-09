@@ -1061,14 +1061,21 @@ function MappingForm({
               </div>
 
               {/*
-                THE SECOND ROW IS EMAIL AND RELATIONSHIP, 2:1 (9 Dec 2026).
-                First and last name already shared a row, so the card read as
-                two tidy halves and then two full-width controls under them,
-                with the relationship select marooned below the card entirely.
-                Four fields, two rows, one shape.
+                THE SECOND ROW IS EMAIL AND RELATIONSHIP (9 Dec 2026). First
+                and last name already shared a row, so the card read as two tidy
+                halves and then two full-width controls under them, with the
+                relationship select marooned below the card entirely. Four
+                fields, two rows, one shape.
+
+                HALVES, NOT 2:1. It was 2:1 for an afternoon, on the reasoning
+                that an address is longer than a word from a list of ten - but
+                that put the four fields on two different grids, and two columns
+                that almost line up read as a mistake where two that do not line
+                up at all would read as a choice. The same flex-1 and the same
+                140px floor as the row above, so the edges meet.
               */}
               <div className="mt-2 flex flex-wrap gap-3">
-                <div className="min-w-[220px] flex-[2]">
+                <div className="min-w-[140px] flex-1">
                 <label
                   htmlFor={`te-${row.uid}`}
                   className="mb-1 block text-[12px] font-semibold text-ink-soft"
@@ -1096,7 +1103,7 @@ function MappingForm({
                 />
                 </div>
 
-                <div className="min-w-[180px] flex-1">{relationshipField}</div>
+                <div className="min-w-[140px] flex-1">{relationshipField}</div>
               </div>
 
               {/*
