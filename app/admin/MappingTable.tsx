@@ -78,7 +78,14 @@ const STATE: Readonly<Record<RowState, { label: string; className: string }>> =
     },
   };
 
-const CELL = "px-3 py-2.5 align-top text-[13px]";
+/*
+  ROOMIER THAN IT WAS (9 Dec 2026): px-3 py-2.5 packed 25 rows of three facts
+  each into a wall with nothing for the eye to rest on. An admin works down this
+  list for an hour at a time.
+*/
+const CELL = "px-4 py-3 align-middle text-[13px]";
+const HEAD =
+  "px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.06em] text-muted";
 
 export default function MappingTable({ roster, options, view }: Props) {
   const router = useRouter();
@@ -117,21 +124,21 @@ export default function MappingTable({ roster, options, view }: Props) {
       <table className="w-full border-collapse">
         <thead>
           <tr className="border-b border-line bg-canvas text-left">
-            <th scope="col" className={`${CELL} font-semibold text-ink-soft`}>
+            <th scope="col" className={HEAD}>
               Student
             </th>
-            <th scope="col" className={`${CELL} font-semibold text-ink-soft`}>
+            <th scope="col" className={HEAD}>
               FI
             </th>
-            <th scope="col" className={`${CELL} font-semibold text-ink-soft`}>
+            <th scope="col" className={HEAD}>
               Parent
             </th>
             {stateColumn ? (
-              <th scope="col" className={`${CELL} font-semibold text-ink-soft`}>
+              <th scope="col" className={HEAD}>
                 State
               </th>
             ) : null}
-            <th scope="col" className={`${CELL} font-semibold text-ink-soft`} />
+            <th scope="col" className={HEAD} />
           </tr>
         </thead>
         <tbody>
@@ -142,18 +149,29 @@ export default function MappingTable({ roster, options, view }: Props) {
             const open = openUid === row.uid;
             return (
               <Fragment key={row.uid}>
+                {/*
+                  THE OPEN STUDENT CARRIES A LEFT EDGE as well as a tint. The
+                  panel is tall enough to push its own row off the top of the
+                  screen, and a 40%-opacity tint is not something you can find
+                  again by scrolling.
+                */}
                 <tr
-                  className={`border-b border-line ${open ? "bg-purple-50/40" : "hover:bg-canvas"}`}
+                  className={`border-b border-line ${open ? "bg-purple-50/50 shadow-[inset_3px_0_0_0_var(--color-purple)]" : "transition hover:bg-canvas"}`}
                 >
                   <td className={CELL}>
-                    <span className="font-semibold text-ink">
+                    {/*
+                      THE UID ON ITS OWN LINE. Beside the name it competed with
+                      it at a glance; under it, the name is what you scan and the
+                      uid is there when you need to match a WellnessLiving tab.
+                    */}
+                    <div className="font-semibold leading-tight text-ink">
                       {row.student_name || "(no name)"}
-                    </span>
-                    <span className="ml-2 text-[11px] text-muted">
+                    </div>
+                    <div className="mt-0.5 text-[11px] tabular-nums text-muted">
                       {row.uid}
-                    </span>
+                    </div>
                   </td>
-                  <td className={`${CELL} text-ink-soft`}>
+                  <td className={`${CELL} text-[12.5px] text-ink-soft`}>
                     {fiSummary(row.fi_titles)}
                   </td>
                   <td className={CELL}>
@@ -246,27 +264,41 @@ export default function MappingTable({ roster, options, view }: Props) {
                   {stateColumn ? (
                     <td className={CELL}>
                       <span
-                        className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${STATE[state].className}`}
+                        className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${STATE[state].className}`}
                       >
+                        {/*
+                          A DOT, AND IT ADDS NOTHING AN ADMIN RELIES ON. The
+                          label is still the whole message - currentColor means
+                          the dot cannot say anything the text does not.
+                        */}
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 rounded-full bg-current opacity-70"
+                        />
                         {STATE[state].label}
                       </span>
                     </td>
                   ) : null}
                   <td className={`${CELL} whitespace-nowrap text-right`}>
+                    <div className="flex items-center justify-end gap-1">
                     {/* The one place this portal points at WellnessLiving. A link
                         for a human to click: nothing is sent, nothing read back. */}
                     <a
                       href={wlProfileUrl(row.uid)}
                       target="_blank"
                       rel="noreferrer noopener"
-                      className="mr-3 text-[12px] font-semibold text-purple hover:underline"
+                      className="rounded-[10px] px-2.5 py-1.5 text-[12px] font-semibold text-ink-soft transition hover:bg-canvas hover:text-purple"
                     >
                       WL profile
                     </a>
                     <button
                       type="button"
                       onClick={() => openRow(open ? null : row.uid)}
-                      className="rounded-[10px] border border-line bg-surface px-3 py-1.5 text-[12px] font-semibold text-purple shadow-sm transition hover:border-purple"
+                      className={
+                        open
+                          ? "rounded-[10px] border border-purple bg-purple-50 px-3 py-1.5 text-[12px] font-semibold text-purple shadow-sm transition"
+                          : "rounded-[10px] border border-line bg-surface px-3 py-1.5 text-[12px] font-semibold text-purple shadow-sm transition hover:border-purple"
+                      }
                     >
                       {/*
                         "Link", not "Record" or "Add": the admin is pointing at a
@@ -281,6 +313,7 @@ export default function MappingTable({ roster, options, view }: Props) {
                           ? "Link parent"
                           : "Change link"}
                     </button>
+                    </div>
                   </td>
                 </tr>
 
@@ -289,7 +322,7 @@ export default function MappingTable({ roster, options, view }: Props) {
                     {/* Follows the header: four columns on the Linked tab, five
                         elsewhere. A fixed 5 would stretch the panel past the
                         table's last column. */}
-                    <td colSpan={stateColumn ? 5 : 4} className="px-3 pb-4 pt-1">
+                    <td colSpan={stateColumn ? 5 : 4} className="bg-purple-50/30 px-4 pb-4 pt-2 shadow-[inset_3px_0_0_0_var(--color-purple)]">
                       <MappingForm
                         row={row}
                         options={options}
@@ -671,15 +704,23 @@ function MappingForm({
   }
 
   return (
-    <div className="rounded-[12px] border border-line bg-surface p-4 shadow-sm">
-      <p className="mb-3 text-[13px] text-ink-soft">
-        Open{" "}
-        <strong className="font-semibold text-ink">
+    <div className="rounded-[14px] border border-line bg-surface p-4 shadow-sm">
+      {/*
+        A TITLED PANEL (9 Dec 2026). It opened with a sentence and nothing else,
+        so a tall panel - a list, a form, a warning and a receipt - had no
+        heading to tell you whose it was once the row above had scrolled off.
+        The student's name is now the heading, and the instruction sits under it
+        as the subtitle it always was.
+      */}
+      <div className="mb-3.5 border-b border-line pb-3">
+        <h3 className="text-[15px] font-bold leading-tight text-ink">
           {row.student_name || row.uid}
-        </strong>
-        &rsquo;s WellnessLiving profile, read the Relationships section, then
-        record each person here.
-      </p>
+        </h3>
+        <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
+          Open their WellnessLiving profile, read the Relationships section,
+          then record each person here.
+        </p>
+      </div>
 
       {/*
         THE LIST COMES FIRST, the form that adds to it second. An admin opening
@@ -697,20 +738,29 @@ function MappingForm({
       />
 
       {/*
-        TWO COLUMNS ACROSS THE FULL WIDTH, 2:1. The first version stretched the
-        name field the whole way with the button at the far edge and the
-        relationship underneath - the eye travelled the screen and back for one
-        short task. The second huddled both at fixed widths on the left and left
-        half the card empty. This shares the width instead: the name field takes
-        twice the relationship because a name is longer than a word from a list,
-        and the Search button sits INSIDE the name column, next to the thing it
-        searches, rather than being a third column of its own.
+        ONE COLUMN, READ TOP TO BOTTOM: who, then what relationship, then save.
+        (Redesigned 9 Dec 2026.)
 
-        Both collapse to full width under ~620px (flex-wrap plus the min-widths),
-        which is where two columns stop being readable.
+        IT WAS TWO COLUMNS, 2:1 - the name field beside the relationship - and
+        that held while both were one line tall. The typed-parent form broke it:
+        it is five controls tall and lives in the left column, so the
+        relationship select was left stranded at the top right with a hand's
+        width of empty card beneath it, and the eye had to travel back up to
+        find it after filling the form in.
+
+        Stacking also matches the order the admin thinks in. They identify a
+        person first - by searching, or by typing one WL does not have - and
+        only then say what that person is to the student. Side by side, the two
+        read as equal halves of one question; stacked, they read as two steps.
+
+        The block is tinted and bordered so it reads as "the form", distinct
+        from the list of people above it, which is the other half of this panel.
       */}
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-[260px] flex-[2]">
+      <div className="rounded-[12px] border border-line bg-canvas p-3.5">
+        <p className="mb-2.5 text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
+          Add someone
+        </p>
+        <div>
           {/*
             THE SEARCH GOES AWAY WHILE THE TYPED FORM IS OPEN (9 Dec 2026).
             Leaving it on screen offered two ways to name one parent at the same
@@ -817,21 +867,29 @@ function MappingForm({
 
           {/*
             THE TYPED FALLBACK. Three fields, one of them required.
+
+            ONE AMBER THING IN IT, NOT FOUR (9 Dec 2026). It was an amber panel
+            holding amber text holding an amber warning, so the sentence that
+            matters - this address is a copy nothing will update - carried no
+            more weight than the heading above it. The box is ordinary surface
+            now, with a titled header strip, and the amber is spent on the
+            warning alone.
           */}
           {typing ? (
-            <div className="mt-3 rounded-[10px] border border-amber-200 bg-amber-50 px-3 py-3">
-              <div className="flex items-baseline justify-between gap-2">
-                <p className="text-[12px] font-semibold text-amber-900">
+            <div className="mt-3 overflow-hidden rounded-[10px] border border-line bg-surface">
+              <div className="flex items-baseline justify-between gap-2 border-b border-line bg-canvas px-3 py-2">
+                <p className="text-[12px] font-bold text-ink">
                   A parent with no WellnessLiving profile
                 </p>
                 <button
                   type="button"
                   onClick={stopTyping}
-                  className="text-[12px] font-semibold text-purple hover:underline"
+                  className="shrink-0 text-[12px] font-semibold text-purple hover:underline"
                 >
                   Search WellnessLiving instead
                 </button>
               </div>
+              <div className="px-3 pb-3 pt-2.5">
 
               {/*
                 SAID PLAINLY, BECAUSE THE ADMIN IS TAKING ON A JOB. Every other
@@ -840,13 +898,18 @@ function MappingForm({
                 not own: if the family changes it, nothing in this system will
                 ever learn, and the only symptom is a form nobody receives.
               */}
-              <p className="mt-1 text-[12px] leading-relaxed text-amber-900">
-                This address is stored here, not read from WellnessLiving, so
-                nothing will update it if the family changes it. Prefer the
-                search whenever WellnessLiving has the person.
+              <p className="flex gap-2 rounded-[8px] bg-amber-50 px-2.5 py-2 text-[12px] leading-relaxed text-amber-900">
+                <span aria-hidden="true" className="font-bold">
+                  !
+                </span>
+                <span>
+                  This address is stored here, not read from WellnessLiving, so
+                  nothing will update it if the family changes it. Prefer the
+                  search whenever WellnessLiving has the person.
+                </span>
               </p>
 
-              <div className="mt-3 flex flex-wrap gap-2">
+              <div className="mt-3 flex flex-wrap gap-3">
                 <div className="min-w-[140px] flex-1">
                   <label
                     htmlFor={`tf-${row.uid}`}
@@ -925,6 +988,7 @@ function MappingForm({
                 it is enforced: Save stays disabled until an address is typed,
                 and `readyTypedParent` refuses an empty one with a sentence.
               */}
+              </div>
             </div>
           ) : null}
 
@@ -991,7 +1055,14 @@ function MappingForm({
           ) : null}
         </div>
 
-        <div className="min-w-[200px] flex-1">
+        {/*
+          CAPPED, NOT STRETCHED. A dropdown holding one word from a list of ten
+          does not need the width of the card - a full-width control reads as
+          though it expects a sentence. It sits under the person it describes
+          because it is the second half of one statement: "this person is the
+          student's parent".
+        */}
+        <div className="mt-3.5 max-w-[280px]">
           <label
             htmlFor={`type-${row.uid}`}
             className="mb-1 block text-[12px] font-semibold text-ink-soft"
@@ -1053,7 +1124,14 @@ function MappingForm({
         </p>
       ) : null}
 
-      <div className="mt-4 flex gap-2">
+      {/*
+        THE ACTIONS SIT BELOW A RULE (9 Dec 2026), so the panel ends where the
+        buttons are rather than trailing off. Save is the only filled control in
+        the panel and Close is outlined beside it: before, both were the same
+        weight, and in a panel of five other bordered controls neither looked
+        like the thing you came to press.
+      */}
+      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3.5">
         <button
           type="button"
           onClick={() => void save()}
