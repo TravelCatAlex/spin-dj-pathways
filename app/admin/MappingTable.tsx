@@ -13,9 +13,11 @@ import type {
 } from "../lib/signoff-mapping";
 import {
   fiSummary,
+  readyTypedParent,
   relationshipLabel,
   relationshipMore,
   saveWarning,
+  typedParentReceipt,
   withPinnedRow,
   wlProfileUrl,
 } from "../lib/signoff-mapping";
@@ -76,7 +78,14 @@ const STATE: Readonly<Record<RowState, { label: string; className: string }>> =
     },
   };
 
-const CELL = "px-3 py-2.5 align-top text-[13px]";
+/*
+  ROOMIER THAN IT WAS (9 Dec 2026): px-3 py-2.5 packed 25 rows of three facts
+  each into a wall with nothing for the eye to rest on. An admin works down this
+  list for an hour at a time.
+*/
+const CELL = "px-4 py-3 align-middle text-[13px]";
+const HEAD =
+  "px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.06em] text-muted";
 
 export default function MappingTable({ roster, options, view }: Props) {
   const router = useRouter();
@@ -115,21 +124,21 @@ export default function MappingTable({ roster, options, view }: Props) {
       <table className="w-full border-collapse">
         <thead>
           <tr className="border-b border-line bg-canvas text-left">
-            <th scope="col" className={`${CELL} font-semibold text-ink-soft`}>
+            <th scope="col" className={HEAD}>
               Student
             </th>
-            <th scope="col" className={`${CELL} font-semibold text-ink-soft`}>
+            <th scope="col" className={HEAD}>
               FI
             </th>
-            <th scope="col" className={`${CELL} font-semibold text-ink-soft`}>
+            <th scope="col" className={HEAD}>
               Parent
             </th>
             {stateColumn ? (
-              <th scope="col" className={`${CELL} font-semibold text-ink-soft`}>
+              <th scope="col" className={HEAD}>
                 State
               </th>
             ) : null}
-            <th scope="col" className={`${CELL} font-semibold text-ink-soft`} />
+            <th scope="col" className={HEAD} />
           </tr>
         </thead>
         <tbody>
@@ -140,18 +149,29 @@ export default function MappingTable({ roster, options, view }: Props) {
             const open = openUid === row.uid;
             return (
               <Fragment key={row.uid}>
+                {/*
+                  THE OPEN STUDENT CARRIES A LEFT EDGE as well as a tint. The
+                  panel is tall enough to push its own row off the top of the
+                  screen, and a 40%-opacity tint is not something you can find
+                  again by scrolling.
+                */}
                 <tr
-                  className={`border-b border-line ${open ? "bg-purple-50/40" : "hover:bg-canvas"}`}
+                  className={`border-b border-line ${open ? "bg-purple-50/50 shadow-[inset_3px_0_0_0_var(--color-purple)]" : "transition hover:bg-canvas"}`}
                 >
                   <td className={CELL}>
-                    <span className="font-semibold text-ink">
+                    {/*
+                      THE UID ON ITS OWN LINE. Beside the name it competed with
+                      it at a glance; under it, the name is what you scan and the
+                      uid is there when you need to match a WellnessLiving tab.
+                    */}
+                    <div className="font-semibold leading-tight text-ink">
                       {row.student_name || "(no name)"}
-                    </span>
-                    <span className="ml-2 text-[11px] text-muted">
+                    </div>
+                    <div className="mt-0.5 text-[11px] tabular-nums text-muted">
                       {row.uid}
-                    </span>
+                    </div>
                   </td>
-                  <td className={`${CELL} text-ink-soft`}>
+                  <td className={`${CELL} text-[12.5px] text-ink-soft`}>
                     {fiSummary(row.fi_titles)}
                   </td>
                   <td className={CELL}>
@@ -244,27 +264,41 @@ export default function MappingTable({ roster, options, view }: Props) {
                   {stateColumn ? (
                     <td className={CELL}>
                       <span
-                        className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${STATE[state].className}`}
+                        className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${STATE[state].className}`}
                       >
+                        {/*
+                          A DOT, AND IT ADDS NOTHING AN ADMIN RELIES ON. The
+                          label is still the whole message - currentColor means
+                          the dot cannot say anything the text does not.
+                        */}
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 rounded-full bg-current opacity-70"
+                        />
                         {STATE[state].label}
                       </span>
                     </td>
                   ) : null}
                   <td className={`${CELL} whitespace-nowrap text-right`}>
+                    <div className="flex items-center justify-end gap-1">
                     {/* The one place this portal points at WellnessLiving. A link
                         for a human to click: nothing is sent, nothing read back. */}
                     <a
                       href={wlProfileUrl(row.uid)}
                       target="_blank"
                       rel="noreferrer noopener"
-                      className="mr-3 text-[12px] font-semibold text-purple hover:underline"
+                      className="rounded-[10px] px-2.5 py-1.5 text-[12px] font-semibold text-ink-soft transition hover:bg-canvas hover:text-purple"
                     >
                       WL profile
                     </a>
                     <button
                       type="button"
                       onClick={() => openRow(open ? null : row.uid)}
-                      className="rounded-[10px] border border-line bg-surface px-3 py-1.5 text-[12px] font-semibold text-purple shadow-sm transition hover:border-purple"
+                      className={
+                        open
+                          ? "rounded-[10px] border border-purple bg-purple-50 px-3 py-1.5 text-[12px] font-semibold text-purple shadow-sm transition"
+                          : "rounded-[10px] border border-line bg-surface px-3 py-1.5 text-[12px] font-semibold text-purple shadow-sm transition hover:border-purple"
+                      }
                     >
                       {/*
                         "Link", not "Record" or "Add": the admin is pointing at a
@@ -279,6 +313,7 @@ export default function MappingTable({ roster, options, view }: Props) {
                           ? "Link parent"
                           : "Change link"}
                     </button>
+                    </div>
                   </td>
                 </tr>
 
@@ -287,7 +322,7 @@ export default function MappingTable({ roster, options, view }: Props) {
                     {/* Follows the header: four columns on the Linked tab, five
                         elsewhere. A fixed 5 would stretch the panel past the
                         table's last column. */}
-                    <td colSpan={stateColumn ? 5 : 4} className="px-3 pb-4 pt-1">
+                    <td colSpan={stateColumn ? 5 : 4} className="bg-purple-50/30 px-4 pb-4 pt-2 shadow-[inset_3px_0_0_0_var(--color-purple)]">
                       <MappingForm
                         row={row}
                         options={options}
@@ -363,12 +398,71 @@ function MappingForm({
   const [searched, setSearched] = useState(false);
   const [lastQuery, setLastQuery] = useState("");
   const [chosen, setChosen] = useState<Candidate | null>(null);
+  /**
+   * The admin is naming a parent WellnessLiving does not have (task 046).
+   *
+   * ONE FLAG, NOT TWO FORMS SIDE BY SIDE. The database permits exactly one of
+   * parent_uid and parent_email, so a screen that shows both ways at once has
+   * to answer "which wins" - and would answer it differently from the check
+   * constraint sooner or later. Switching the flag clears the other way's
+   * state, so there is no reachable screen where both are filled in.
+   */
+  const [typing, setTyping] = useState(false);
+  const [typedEmail, setTypedEmail] = useState("");
+  const [typedFirst, setTypedFirst] = useState("");
+  const [typedLast, setTypedLast] = useState("");
   const [type, setType] = useState<string>(row.relationship_type ?? "parent");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
   const warning = saveWarning(type, options);
+
+  /*
+    THE RELATIONSHIP FIELD, DEFINED ONCE AND PLACED TWICE (9 Dec 2026).
+
+    It belongs beside the search, where both are one line tall and a dropdown
+    holding one word does not deserve the width of the card. It cannot stay
+    there when the typed form is open: that form is five controls tall, and the
+    select would be stranded at the top right with a hand's width of empty card
+    under it, which is what this panel looked like before today.
+
+    So it sits beside the search while searching, and under the typed card while
+    typing. One definition rather than two copies, because two copies of a
+    control wired to the same state is how one of them quietly stops being
+    wired.
+  */
+  const relationshipField = (
+    <>
+      <label
+        htmlFor={`type-${row.uid}`}
+        className="mb-1 block text-[12px] font-semibold text-ink-soft"
+      >
+        Relationship in WellnessLiving
+      </label>
+      {/*
+        A LISTBOX, NOT A <select>. The closed control was already made to match
+        the name field, but a browser draws the OPEN list itself - the operating
+        system's highlight, corners and font - and no CSS reaches it. Beside a
+        panel of rounded borders and brand purple it read as a control borrowed
+        from another application.
+
+        RelationshipSelect implements the listbox pattern rather than an
+        approximation, so the keyboard behaviour, type-to-select and
+        screen-reader support a native select gave for free are owned here
+        instead of lost. See that file for what it does and does not copy.
+      */}
+      <RelationshipSelect
+        id={`type-${row.uid}`}
+        value={type}
+        options={options}
+        onChange={(next) => {
+          setType(next);
+          clearReceipt();
+        }}
+      />
+    </>
+  );
 
   /**
    * Start a new entry: the last receipt stops being true the moment the admin
@@ -378,6 +472,31 @@ function MappingForm({
   function clearReceipt() {
     if (saved !== null) setSaved(null);
     if (error !== null) setError(null);
+  }
+
+  /**
+   * Switch to typing the parent in, or back to searching for them.
+   *
+   * EACH DIRECTION DROPS THE OTHER'S ANSWER, deliberately. Leaving a chosen
+   * person set while the typed form is open would send both to a route that
+   * refuses both, and - worse - would do it over a selection the admin can no
+   * longer see. Leaving a typed address behind when they go back to searching
+   * is the same mistake pointing the other way.
+   */
+  function startTyping() {
+    clearReceipt();
+    setTyping(true);
+    setChosen(null);
+    setCandidates([]);
+    setSearched(false);
+  }
+
+  function stopTyping() {
+    clearReceipt();
+    setTyping(false);
+    setTypedEmail("");
+    setTypedFirst("");
+    setTypedLast("");
   }
 
   async function search() {
@@ -451,20 +570,56 @@ function MappingForm({
   }, [row.uid]);
 
   async function save() {
-    if (chosen === null) {
-      setError("Choose the parent first.");
-      return;
+    // WHO IS BEING SAVED, AND HOW THEY WERE NAMED, decided once here rather
+    // than at each of the three places below that need it. The two branches
+    // produce the same two things - a body and a line to show the admin - so
+    // the rest of this function does not care which way was used.
+    let naming: { body: Record<string, string>; who: string };
+
+    if (typing) {
+      const ready = readyTypedParent({
+        email: typedEmail,
+        firstName: typedFirst,
+        lastName: typedLast,
+      });
+      // The SAME check the route runs, so the message is the same whichever
+      // door the request came through - and the admin reads it without a round
+      // trip.
+      if (!ready.ok) {
+        setError(ready.problem);
+        return;
+      }
+      naming = {
+        body: {
+          uid: row.uid,
+          parent_email: ready.typed.email,
+          parent_first_name: ready.typed.firstName,
+          parent_last_name: ready.typed.lastName,
+          relationship_type: type,
+        },
+        who: typedParentReceipt(ready.typed),
+      };
+    } else {
+      if (chosen === null) {
+        setError("Choose the parent first.");
+        return;
+      }
+      naming = {
+        body: {
+          uid: row.uid,
+          parent_uid: chosen.uid,
+          relationship_type: type,
+        },
+        who: chosen.full_name || chosen.uid,
+      };
     }
+
     setBusy(true);
     setError(null);
     const response = await fetch("/api/v1/admin/parent-mapping", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        uid: row.uid,
-        parent_uid: chosen.uid,
-        relationship_type: type,
-      }),
+      body: JSON.stringify(naming.body),
     });
     setBusy(false);
     const body = (await response.json()) as {
@@ -482,12 +637,15 @@ function MappingForm({
     // parent is recorded, so the next render of that view correctly does not
     // contain them. The receipt below is the confirmation, the row is pinned at
     // its position by the caller, and the counts update behind it.
-    setSaved(
-      `${chosen.full_name || chosen.uid} saved as ${relationshipLabel(type)}.`,
-    );
+    setSaved(`${naming.who} saved as ${relationshipLabel(type)}.`);
     setCandidates([]);
     setSearched(false);
     setQuery("");
+    // The typed form closes with the save, like the search results clear with
+    // it: an address left in the fields reads as the next person half-entered,
+    // and pressing Save again would ask the database to record the same
+    // address twice.
+    if (typing) stopTyping();
     // Cleared with the list it came from. Leaving it set meant the next Save
     // link re-submitted the person just saved, which the database refuses as a
     // duplicate - the admin saw "already recorded" about somebody they had not
@@ -592,15 +750,23 @@ function MappingForm({
   }
 
   return (
-    <div className="rounded-[12px] border border-line bg-surface p-4 shadow-sm">
-      <p className="mb-3 text-[13px] text-ink-soft">
-        Open{" "}
-        <strong className="font-semibold text-ink">
+    <div className="rounded-[14px] border border-line bg-surface p-4 shadow-sm">
+      {/*
+        A TITLED PANEL (9 Dec 2026). It opened with a sentence and nothing else,
+        so a tall panel - a list, a form, a warning and a receipt - had no
+        heading to tell you whose it was once the row above had scrolled off.
+        The student's name is now the heading, and the instruction sits under it
+        as the subtitle it always was.
+      */}
+      <div className="mb-3.5 border-b border-line pb-3">
+        <h3 className="text-[15px] font-bold leading-tight text-ink">
           {row.student_name || row.uid}
-        </strong>
-        &rsquo;s WellnessLiving profile, read the Relationships section, then
-        record each person here.
-      </p>
+        </h3>
+        <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
+          Open their WellnessLiving profile, read the Relationships section,
+          then record each person here.
+        </p>
+      </div>
 
       {/*
         THE LIST COMES FIRST, the form that adds to it second. An admin opening
@@ -618,51 +784,158 @@ function MappingForm({
       />
 
       {/*
-        TWO COLUMNS ACROSS THE FULL WIDTH, 2:1. The first version stretched the
-        name field the whole way with the button at the far edge and the
-        relationship underneath - the eye travelled the screen and back for one
-        short task. The second huddled both at fixed widths on the left and left
-        half the card empty. This shares the width instead: the name field takes
-        twice the relationship because a name is longer than a word from a list,
-        and the Search button sits INSIDE the name column, next to the thing it
-        searches, rather than being a third column of its own.
+        ONE COLUMN, READ TOP TO BOTTOM: who, then what relationship, then save.
+        (Redesigned 9 Dec 2026.)
 
-        Both collapse to full width under ~620px (flex-wrap plus the min-widths),
-        which is where two columns stop being readable.
+        IT WAS TWO COLUMNS, 2:1 - the name field beside the relationship - and
+        that held while both were one line tall. The typed-parent form broke it:
+        it is five controls tall and lives in the left column, so the
+        relationship select was left stranded at the top right with a hand's
+        width of empty card beneath it, and the eye had to travel back up to
+        find it after filling the form in.
+
+        Stacking also matches the order the admin thinks in. They identify a
+        person first - by searching, or by typing one WL does not have - and
+        only then say what that person is to the student. Side by side, the two
+        read as equal halves of one question; stacked, they read as two steps.
+
+        The block is tinted and bordered so it reads as "the form", distinct
+        from the list of people above it, which is the other half of this panel.
       */}
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-[260px] flex-[2]">
-          <label
-            htmlFor={`q-${row.uid}`}
-            className="mb-1 block text-[12px] font-semibold text-ink-soft"
+      <div className="rounded-[12px] border border-line bg-canvas p-3.5">
+        {/*
+          THE TWO WAYS TO NAME A PARENT ARE BOTH ON SCREEN, BEFORE EITHER IS
+          USED (asked for 9 Dec 2026).
+
+          The typed route arrived as a one-line link under the search box -
+          "Not a WellnessLiving client? Type their name and email instead" - in
+          muted 12px, below the fold of the eye's path from the field to the
+          Search button. An admin who had never been told it existed would not
+          find it, which for this feature is the whole game: the studio was
+          creating WellnessLiving profiles nobody needed precisely because the
+          alternative was invisible.
+
+          A SEGMENTED CONTROL, NOT TWO BUTTONS. The two routes are mutually
+          exclusive - the database permits parent_uid OR parent_email, never
+          both - and a segmented control is the shape that says "pick one of
+          these" rather than "do one of these". It also shows which one you are
+          on, which the link could not: with the typed form open there was
+          nothing saying why the search had gone.
+
+          It changes nothing about what either route does. The buttons call
+          startTyping and stopTyping, the same two functions the link called.
+        */}
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
+            Add someone
+          </p>
+
+          <div
+            role="group"
+            aria-label="How to name the parent"
+            className="flex rounded-[10px] border border-line bg-surface p-0.5"
           >
-            Parent&rsquo;s name or email
-          </label>
-          <div className="flex gap-2">
-            <input
-              id={`q-${row.uid}`}
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                clearReceipt();
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void search();
-                }
-              }}
-              placeholder="Name, email address, or a WellnessLiving uid"
-              className="min-w-0 flex-1 rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-purple"
-            />
             <button
               type="button"
-              onClick={() => void search()}
-              className="shrink-0 rounded-[10px] border border-line bg-surface px-4 py-2 text-[13px] font-semibold text-purple shadow-sm transition hover:border-purple"
+              onClick={stopTyping}
+              aria-pressed={!typing}
+              className={
+                !typing
+                  ? "rounded-[8px] bg-purple px-3 py-1.5 text-[12px] font-bold text-white"
+                  : "rounded-[8px] px-3 py-1.5 text-[12px] font-semibold text-ink-soft transition hover:text-purple"
+              }
             >
-              Search
+              Search WellnessLiving
+            </button>
+            <button
+              type="button"
+              onClick={startTyping}
+              aria-pressed={typing}
+              className={
+                typing
+                  ? "rounded-[8px] bg-purple px-3 py-1.5 text-[12px] font-bold text-white"
+                  : "rounded-[8px] px-3 py-1.5 text-[12px] font-semibold text-ink-soft transition hover:text-purple"
+              }
+            >
+              {/*
+                "Add manually", not "Type name and email" (9 Dec 2026). The
+                button named the fields it opens, which made it the odd one of
+                the pair: the other says what it searches, not what you type
+                into it. "Add" also echoes the heading beside it, so the two
+                read as one instruction - add someone, manually.
+              */}
+              Add manually
             </button>
           </div>
+        </div>
+        {/*
+          A GRID, NOT A FLEX ROW, AND THAT IS WHAT MAKES BOTH THINGS POSSIBLE
+          (9 Dec 2026). The search and the relationship share one line, 2:1 -
+          across the whole card the search field read as though it wanted a
+          paragraph, when what goes in it is a name.
+
+          But the typed-parent form cannot sit in a 2fr column: it is five
+          controls tall, and the relationship select beside it was stranded at
+          the top right over a hand's width of empty card. A grid lets each
+          child say where it goes, so the search keeps column one, the
+          relationship keeps column two of the same row, the results stay under
+          the field that produced them, and the typed form spans both columns
+          with the relationship following underneath it.
+        */}
+        <div className="md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] md:items-start md:gap-x-3">
+          {/*
+            THE SEARCH GOES AWAY WHILE THE TYPED FORM IS OPEN (9 Dec 2026).
+            Leaving it on screen offered two ways to name one parent at the same
+            moment, and only one of them could be saved - the database permits
+            exactly one of parent_uid and parent_email. A field that is visible,
+            empty and ignored reads as a field you forgot to fill in, and an
+            admin who typed into it and pressed Search would have watched their
+            typed entry be cleared by the result.
+
+            The way back is inside the amber box, next to the thing it replaces,
+            rather than being a third control to notice.
+          */}
+          {!typing ? (
+            <div className="md:col-start-1 md:row-start-1">
+              <label
+                htmlFor={`q-${row.uid}`}
+                className="mb-1 block text-[12px] font-semibold text-ink-soft"
+              >
+                Parent&rsquo;s name or email
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id={`q-${row.uid}`}
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    clearReceipt();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void search();
+                    }
+                  }}
+                  placeholder="Name, email address, or a WellnessLiving uid"
+                  className="min-w-0 flex-1 rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-purple"
+                />
+                <button
+                  type="button"
+                  onClick={() => void search()}
+                  className="shrink-0 rounded-[10px] border border-line bg-surface px-4 py-2 text-[13px] font-semibold text-purple shadow-sm transition hover:border-purple"
+                >
+                  Search
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {!typing ? (
+            <div className="mt-3 md:col-start-2 md:row-start-1 md:mt-0">
+              {relationshipField}
+            </div>
+          ) : null}
 
           {/*
             THE RESULTS BELONG TO THE FIELD THAT PRODUCED THEM, so they sit
@@ -671,17 +944,211 @@ function MappingForm({
             dropdown, which reads as though the two are related - and the
             dropdown applies to whichever person you pick, not to the list.
           */}
-          {searched && candidates.length === 0 ? (
-            <p className="mt-3 text-[13px] text-ink-soft">
-              Nobody matched &ldquo;{lastQuery}&rdquo;. Try their email address, or
-              the uid from their WellnessLiving profile. The parent must already be
-              a WellnessLiving client &mdash; if they are not, there is nobody here
-              to point at.
-            </p>
+          {/*
+            THE DEAD END IS NOW THE DOOR. This message used to finish "if they
+            are not, there is nobody here to point at" - true of the search, and
+            the end of the road for the admin reading it: that student's lessons
+            stayed held with nothing they could do. The typed fallback has been
+            in the schema since 0075 and unreachable from here until task 046.
+          */}
+          {searched && candidates.length === 0 && !typing ? (
+            <div className="mt-3 text-[13px] text-ink-soft md:col-start-1">
+              <p>
+                Nobody matched &ldquo;{lastQuery}&rdquo;. Try their email address,
+                or the uid from their WellnessLiving profile.
+              </p>
+              <p className="mt-2">
+                If this parent is not a WellnessLiving client at all, there is
+                nobody here to point at &mdash;{" "}
+                <button
+                  type="button"
+                  onClick={startTyping}
+                  className="font-semibold text-purple hover:underline"
+                >
+                  record them by email address instead
+                </button>
+                .
+              </p>
+            </div>
+          ) : null}
+
+          {/*
+            THE FOOTNOTE LINK THAT USED TO LIVE HERE IS GONE (9 Dec 2026). It
+            said "Not a WellnessLiving client? Type their name and email
+            instead" in muted 12px and was the only standing way in. The
+            segmented control at the top of this block now says it in a shape
+            that cannot be read as a footnote, and two controls doing one thing
+            is how one of them drifts.
+
+            The offer inside the no-match message above stays: that one is not a
+            duplicate but an answer to what just happened, at the moment it
+            happens.
+          */}
+
+          {/*
+            THE TYPED FALLBACK. Three fields, one of them required.
+
+            ONE AMBER THING IN IT, NOT FOUR (9 Dec 2026). It was an amber panel
+            holding amber text holding an amber warning, so the sentence that
+            matters - this address is a copy nothing will update - carried no
+            more weight than the heading above it. The box is ordinary surface
+            now, with a titled header strip, and the amber is spent on the
+            warning alone.
+          */}
+          {typing ? (
+            /*
+              NO overflow-hidden ON THIS CARD, AND THAT IS A BUG FIX, NOT A
+              STYLE (9 Dec 2026).
+
+              It had it for one morning, to clip the header strip's fill to the
+              rounded corners. Opening the relationship dropdown then emptied
+              the card: the listbox is absolutely positioned and hangs below the
+              select, an overflow:hidden box counts an abs-positioned descendant
+              inside it toward its SCROLLABLE overflow, and the component
+              focuses the list when it opens. The browser scrolled the nearest
+              scrollable ancestor - this card - to bring the focused list into
+              view, which pushed all four fields up out of a box with no
+              scrollbar to bring them back.
+
+              overflow:hidden is not "don't paint outside me"; it is "scroll me
+              instead, silently". Any popup inside a clipped box is this bug.
+              The header strip rounds its own top corners instead.
+            */
+            <div className="mt-3 rounded-[10px] border border-line bg-surface md:col-span-2">
+              {/*
+                NO "Search WellnessLiving instead" LINK IN THIS HEADER ANY MORE.
+                The segmented control sits directly above this card and already
+                shows which route is active; a second way back, three inches
+                below the first, is a second thing to keep in step with it.
+              */}
+              <div className="rounded-t-[9px] border-b border-line bg-canvas px-3 py-2">
+                <p className="text-[12px] font-bold text-ink">
+                  A parent with no WellnessLiving profile
+                </p>
+              </div>
+              <div className="px-3 pb-3 pt-2.5">
+
+              {/*
+                SAID PLAINLY, BECAUSE THE ADMIN IS TAKING ON A JOB. Every other
+                address on this page is read live from WellnessLiving every time
+                a form is sent, so it cannot go stale. This one is a copy WL does
+                not own: if the family changes it, nothing in this system will
+                ever learn, and the only symptom is a form nobody receives.
+              */}
+              <p className="flex gap-2 rounded-[8px] bg-amber-50 px-2.5 py-2 text-[12px] leading-relaxed text-amber-900">
+                <span aria-hidden="true" className="font-bold">
+                  !
+                </span>
+                <span>
+                  This address is stored here, not read from WellnessLiving, so
+                  nothing will update it if the family changes it. Prefer the
+                  search whenever WellnessLiving has the person.
+                </span>
+              </p>
+
+              <div className="mt-3 flex flex-wrap gap-3">
+                <div className="min-w-[140px] flex-1">
+                  <label
+                    htmlFor={`tf-${row.uid}`}
+                    className="mb-1 block text-[12px] font-semibold text-ink-soft"
+                  >
+                    First name
+                  </label>
+                  <input
+                    id={`tf-${row.uid}`}
+                    value={typedFirst}
+                    onChange={(e) => {
+                      setTypedFirst(e.target.value);
+                      clearReceipt();
+                    }}
+                    placeholder="Tara"
+                    className="w-full rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-purple"
+                  />
+                </div>
+                <div className="min-w-[140px] flex-1">
+                  <label
+                    htmlFor={`tl-${row.uid}`}
+                    className="mb-1 block text-[12px] font-semibold text-ink-soft"
+                  >
+                    Last name
+                  </label>
+                  <input
+                    id={`tl-${row.uid}`}
+                    value={typedLast}
+                    onChange={(e) => {
+                      setTypedLast(e.target.value);
+                      clearReceipt();
+                    }}
+                    placeholder="Deegan"
+                    className="w-full rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-purple"
+                  />
+                </div>
+              </div>
+
+              {/*
+                THE SECOND ROW IS EMAIL AND RELATIONSHIP (9 Dec 2026). First
+                and last name already shared a row, so the card read as two tidy
+                halves and then two full-width controls under them, with the
+                relationship select marooned below the card entirely. Four
+                fields, two rows, one shape.
+
+                HALVES, NOT 2:1. It was 2:1 for an afternoon, on the reasoning
+                that an address is longer than a word from a list of ten - but
+                that put the four fields on two different grids, and two columns
+                that almost line up read as a mistake where two that do not line
+                up at all would read as a choice. The same flex-1 and the same
+                140px floor as the row above, so the edges meet.
+              */}
+              <div className="mt-2 flex flex-wrap gap-3">
+                <div className="min-w-[140px] flex-1">
+                <label
+                  htmlFor={`te-${row.uid}`}
+                  className="mb-1 block text-[12px] font-semibold text-ink-soft"
+                >
+                  Email address
+                </label>
+                <input
+                  id={`te-${row.uid}`}
+                  type="email"
+                  value={typedEmail}
+                  onChange={(e) => {
+                    setTypedEmail(e.target.value);
+                    clearReceipt();
+                  }}
+                  onKeyDown={(e) => {
+                    // Enter saves here, where in the search field it searches.
+                    // Both do the obvious thing for the field they are in.
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void save();
+                    }
+                  }}
+                  placeholder="parent@example.com"
+                  className="w-full rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-purple"
+                />
+                </div>
+
+                <div className="min-w-[140px] flex-1">{relationshipField}</div>
+              </div>
+
+              {/*
+                NO LINE SAYING WHICH FIELD IS REQUIRED. It sat here until 9 Dec
+                2026 and was cut as noise: three labelled fields under a heading
+                that already explains itself did not need a fourth sentence, and
+                it was the second amber paragraph in one small box - which made
+                the first one, the warning that actually matters, read as more of
+                the same.
+
+                The rule it stated is still enforced, and still explained where
+                it is enforced: Save stays disabled until an address is typed,
+                and `readyTypedParent` refuses an empty one with a sentence.
+              */}
+              </div>
+            </div>
           ) : null}
 
           {candidates.length > 0 ? (
-            <ul className="mt-3 max-h-56 divide-y divide-line overflow-y-auto rounded-[10px] border border-line">
+            <ul className="mt-3 max-h-56 divide-y divide-line overflow-y-auto rounded-[10px] border border-line md:col-start-1">
               {candidates.map((c) => (
                 <li key={c.uid} className="flex items-start gap-2 hover:bg-canvas">
                   <label className="flex flex-1 cursor-pointer items-start gap-2 px-3 py-2">
@@ -689,7 +1156,14 @@ function MappingForm({
                       type="radio"
                       name={`parent-${row.uid}`}
                       checked={chosen?.uid === c.uid}
-                      onChange={() => setChosen(c)}
+                      onChange={() => {
+                        setChosen(c);
+                        // Choosing a WL client IS the other way of naming the
+                        // parent. Leaving the typed form open beside a ticked
+                        // radio would offer the admin two answers to one
+                        // question, and only one of them can be saved.
+                        if (typing) stopTyping();
+                      }}
                       className="mt-1"
                     />
                     <span className="text-[13px]">
@@ -736,35 +1210,13 @@ function MappingForm({
           ) : null}
         </div>
 
-        <div className="min-w-[200px] flex-1">
-          <label
-            htmlFor={`type-${row.uid}`}
-            className="mb-1 block text-[12px] font-semibold text-ink-soft"
-          >
-            Relationship in WellnessLiving
-          </label>
-          {/*
-            A LISTBOX, NOT A <select>. The closed control was already made to
-            match the name field, but a browser draws the OPEN list itself -
-            the operating system's highlight, corners and font - and no CSS
-            reaches it. Beside a panel of rounded borders and brand purple it
-            read as a control borrowed from another application.
-
-            RelationshipSelect implements the listbox pattern rather than an
-            approximation, so the keyboard behaviour, type-to-select and
-            screen-reader support a native select gave for free are owned here
-            instead of lost. See that file for what it does and does not copy.
-          */}
-          <RelationshipSelect
-            id={`type-${row.uid}`}
-            value={type}
-            options={options}
-            onChange={(next) => {
-              setType(next);
-              clearReceipt();
-            }}
-          />
-        </div>
+        {/*
+          THE RELATIONSHIP IS NEVER OUT HERE ANY MORE (9 Dec 2026). It sat under
+          the typed card for one afternoon, which was better than beside it but
+          still left the card's own last row half empty with the field that
+          finishes it floating below. Both routes now carry it inline: beside
+          the search, or beside the email address.
+        */}
       </div>
 
       {warning.level !== "none" ? (
@@ -798,7 +1250,14 @@ function MappingForm({
         </p>
       ) : null}
 
-      <div className="mt-4 flex gap-2">
+      {/*
+        THE ACTIONS SIT BELOW A RULE (9 Dec 2026), so the panel ends where the
+        buttons are rather than trailing off. Save is the only filled control in
+        the panel and Close is outlined beside it: before, both were the same
+        weight, and in a panel of five other bordered controls neither looked
+        like the thing you came to press.
+      */}
+      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3.5">
         <button
           type="button"
           onClick={() => void save()}
@@ -808,7 +1267,10 @@ function MappingForm({
           // over was the opposite one, a selection that WAS set and invisible.
           // A button that cannot be pressed says what is missing before the
           // click rather than after it.
-          disabled={busy || chosen === null}
+          // DISABLED UNTIL THE PARENT IS NAMED EITHER WAY. `chosen === null`
+          // alone kept the button dead through the whole typed path, which has
+          // no selection to make and never will.
+          disabled={busy || (typing ? typedEmail.trim() === "" : chosen === null)}
           className="rounded-[10px] bg-purple px-4 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-purple-600 disabled:opacity-50"
         >
           {busy ? "Saving…" : "Save link"}

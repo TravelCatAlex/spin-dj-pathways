@@ -4,6 +4,9 @@ import {
   dependsOnStudent,
   fiSummary,
   pageWindow,
+  readyTypedParent,
+  typedAddressProblem,
+  typedParentReceipt,
   parsePage,
   parseSearch,
   parseView,
@@ -672,5 +675,100 @@ describe('removing a relationship', () => {
     ];
     expect(removalLeavesNoRecipient(rows, 'a')).toBe(false);
     expect(removalLeavesNoRecipient(rows, 'b')).toBe(false);
+  });
+});
+
+describe('a parent WellnessLiving does not have (task 046)', () => {
+  // ORDINARY ADDRESSES PASS, and so do the awkward-but-valid ones. Every
+  // rejection here costs a real parent their sign-off form: the admin has no
+  // way round a refusal, and the student's lessons stay held.
+  it.each([
+    'parent@example.com',
+    'tara.deegan@example.co.uk',
+    'tara+studio@example.com',
+    "o'brien@example.com",
+    'TARA@EXAMPLE.COM',
+    'a@b.co',
+    'first.last@sub.domain.example.museum',
+  ])('accepts %s', (address) => {
+    expect(typedAddressProblem(address)).toBeNull();
+  });
+
+  // Only the shapes that cannot be an address at all.
+  it.each([
+    ['', 'Type'],
+    ['   ', 'Type'],
+    ['tara example.com', 'space'],
+    ['tara.example.com', '@'],
+    ['tara@@example.com', 'more than one @'],
+    ['tara@ex@ample.com', 'more than one @'],
+    ['@example.com', 'nothing before'],
+    ['tara@', 'nothing after'],
+    ['tara@example', 'dot'],
+    ['tara@.example.com', 'start or end with a dot'],
+    ['tara@example.com.', 'start or end with a dot'],
+  ])('refuses %s', (address, because) => {
+    const problem = typedAddressProblem(address);
+    expect(problem).not.toBeNull();
+    expect(problem).toContain(because);
+  });
+
+  // A TYPO INSIDE A WELL-FORMED ADDRESS IS ACCEPTED, and that is the deliberate
+  // trade rather than an oversight. No syntax check can tell gmial.com from
+  // gmail.com, and 0075 put the address in the studio's hands for that reason.
+  // Pinned as a test so a future "tighter validation" is a decision, not a
+  // tidy-up.
+  it('cannot catch a typo in a valid address, and does not pretend to', () => {
+    expect(typedAddressProblem('tara@gmial.com')).toBeNull();
+  });
+
+  it('trims what it stores, so the field and the database agree', () => {
+    const ready = readyTypedParent({
+      email: '  tara@example.com ',
+      firstName: ' Tara ',
+      lastName: ' Deegan ',
+    });
+    expect(ready).toEqual({
+      ok: true,
+      typed: { email: 'tara@example.com', firstName: 'Tara', lastName: 'Deegan' },
+    });
+  });
+
+  // THE ADDRESS IS REQUIRED, THE NAME IS NOT. Refusing the mapping over a
+  // display name would hold a child's lessons for a greeting - 0088 already
+  // made the sender cope with a nameless parent.
+  it('saves with no name at all', () => {
+    const ready = readyTypedParent({ email: 'tara@example.com', firstName: '', lastName: '' });
+    expect(ready.ok).toBe(true);
+  });
+
+  it('refuses a mapping with no address, whatever the name says', () => {
+    const ready = readyTypedParent({ email: '  ', firstName: 'Tara', lastName: 'Deegan' });
+    expect(ready.ok).toBe(false);
+    if (!ready.ok) expect(ready.problem).toContain('Type');
+  });
+
+  // The receipt names the person if they were named, and the address if they
+  // were not. "(no name) saved as Parent" reads as though the save lost
+  // something the admin had just typed.
+  it('confirms the save by name when there is one', () => {
+    expect(
+      typedParentReceipt({ email: 'tara@example.com', firstName: 'Tara', lastName: 'Deegan' }),
+    ).toBe('Tara Deegan');
+  });
+
+  it('confirms the save by address when there is no name', () => {
+    expect(typedParentReceipt({ email: 'tara@example.com', firstName: '', lastName: '' })).toBe(
+      'tara@example.com',
+    );
+  });
+
+  // Half a name is a name. A studio that knows only "Mrs Deegan" should see
+  // "Deegan", not the address, and never "Deegan" with a leading space.
+  it.each([
+    [{ firstName: 'Tara', lastName: '' }, 'Tara'],
+    [{ firstName: '', lastName: 'Deegan' }, 'Deegan'],
+  ])('confirms the save with half a name (%o)', (name, expected) => {
+    expect(typedParentReceipt({ email: 'tara@example.com', ...name })).toBe(expected);
   });
 });

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
 import { sessionSupabase } from '../../../../lib/supabase-session';
+import { typedAddressProblem } from '../../../../lib/signoff-mapping';
 
 /**
  * PUT / DELETE /api/v1/admin/parent-mapping — record or remove a student's parent.
@@ -18,12 +19,23 @@ import { sessionSupabase } from '../../../../lib/supabase-session';
  * a 403 from an `if` in this file. There is deliberately no role check here.
  * =====================================================================================
  *
- * WHAT IS NOT ACCEPTED FROM THE CALLER. An email address. The parent is
- * identified by `parent_uid` and the address is read from that person's row,
- * live, every time the sync sends. `parent_email` exists in the schema for a
- * parent with no WellnessLiving profile at all, and that case is not offered
- * here yet: until the studio meets one, the honest thing is to not build a
- * second way in.
+ * ============ TWO WAYS TO NAME THE PARENT, AND EXACTLY ONE PER SAVE ============
+ * `parent_uid` is the normal one: the address is then read from that person's
+ * row, live, every time the sync sends, so it cannot go stale.
+ *
+ * An email address is the other, and it was deliberately not offered here until
+ * 9 Dec 2026 - "until the studio meets one, the honest thing is to not build a
+ * second way in". The studio met one. WellnessLiving's Relationships section
+ * cannot show a person who is not a client, so for a second parent, a
+ * grandparent or a guardian who never transacted there is nothing to point at,
+ * and every lesson of that student was held as `no-parent` with no way out.
+ *
+ * Exactly one of the two, enforced by `student_parent_one_address_check` in the
+ * database and refused here first so the admin reads a sentence instead of a
+ * constraint name. The typed name (0089) rides with the address and is permitted
+ * by the database ONLY on a row with no `parent_uid`, which is why it is dropped
+ * rather than forwarded when a WL client was chosen.
+ * ===============================================================================
  *
  * `mapped_by` is read from the caller's own identity rather than taken from the
  * body. A mapping decides where a child's lesson details are emailed, so it is
@@ -48,6 +60,10 @@ export const dynamic = 'force-dynamic';
 interface Body {
   uid?: unknown;
   parent_uid?: unknown;
+  /** The typed fallback, for a parent WL has no profile for (task 046). */
+  parent_email?: unknown;
+  parent_first_name?: unknown;
+  parent_last_name?: unknown;
   relationship_type?: unknown;
   note?: unknown;
   /** The relationship to make the recipient (PATCH). */
@@ -110,7 +126,10 @@ function describeWriteFailure(error: { code?: string; message: string }): {
     return {
       status: 409,
       code: 'already_recorded',
-      message: 'That person is already recorded as a relationship for this student.',
+      message:
+        'That person is already recorded as a relationship for this student. ' +
+        '(For a typed address, the same address - ignoring capitals and spaces - ' +
+        'is already recorded for them.)',
     };
   }
 
@@ -267,20 +286,77 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
 
   const uid = text(body.uid);
   const parentUid = text(body.parent_uid);
+  const parentEmail = text(body.parent_email);
   const relationshipType = text(body.relationship_type);
 
-  if (uid === '' || parentUid === '' || relationshipType === '') {
+  if (uid === '' || relationshipType === '') {
     return commit(
       NextResponse.json(
         {
           error: {
             code: 'bad_request',
-            message: 'uid, parent_uid and relationship_type are all required.',
+            message: 'uid and relationship_type are both required.',
           },
         },
         { status: 400 },
       ),
     );
+  }
+
+  // EXACTLY ONE WAY TO REACH THE PARENT. The check constraint says the same
+  // thing and is the real guarantee; this says it in a sentence, and says it
+  // before the write so neither mistake arrives as a Postgres error string.
+  //
+  // Neither is the mistake a caller makes by forgetting a field. BOTH is the
+  // one that matters: it means a screen let somebody pick a WL client and type
+  // an address, and there is no rule for choosing between two addresses.
+  if (parentUid === '' && parentEmail === '') {
+    return commit(
+      NextResponse.json(
+        {
+          error: {
+            code: 'bad_request',
+            message:
+              'Name the parent either by their WellnessLiving profile (parent_uid) ' +
+              'or by a typed email address (parent_email).',
+          },
+        },
+        { status: 400 },
+      ),
+    );
+  }
+
+  if (parentUid !== '' && parentEmail !== '') {
+    return commit(
+      NextResponse.json(
+        {
+          error: {
+            code: 'bad_request',
+            message:
+              'A parent is named by their WellnessLiving profile or by a typed ' +
+              'email address, not both — there would be two addresses and no rule ' +
+              'for choosing between them.',
+          },
+        },
+        { status: 400 },
+      ),
+    );
+  }
+
+  // The shape of the address is checked by the SAME function the page uses, so
+  // a hand-rolled request cannot store an address the panel would have refused.
+  // What it does not do is decide whether a well-formed address is real - see
+  // typedAddressProblem for why that trade is deliberate.
+  if (parentEmail !== '') {
+    const problem = typedAddressProblem(parentEmail);
+    if (problem !== null) {
+      return commit(
+        NextResponse.json(
+          { error: { code: 'bad_request', message: problem } },
+          { status: 400 },
+        ),
+      );
+    }
   }
 
   // Checked here as well as by `student_parent_not_self_check`, because the
@@ -333,10 +409,23 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
   // flag to an eligible relationship when the student has none, and never moves
   // one that is held - choosing between two parents is the admin's call, made
   // through PATCH below.
+  //
+  // THE TYPED NAME IS SENT ONLY WITH A TYPED ADDRESS. 0089 permits
+  // parent_first_name / parent_last_name only where parent_uid is null, because
+  // a name beside a WL profile would be the stale second copy 0088 refused -
+  // and the live resolution would hide it, since the person's own name is read
+  // first. Dropped here rather than forwarded so a page that sends both gets a
+  // saved mapping, not a check violation.
+  const typed = parentEmail !== '';
   const { error } = await db.from('student_parent').insert({
     uid,
-    parent_uid: parentUid,
-    parent_email: null,
+    // Stored as typed, trimmed, NOT lower-cased. 0083's unique index folds case
+    // and spaces for the duplicate check; the local part of an address is
+    // case-sensitive by the spec, so what the studio typed is what is kept.
+    parent_uid: typed ? null : parentUid,
+    parent_email: typed ? parentEmail : null,
+    parent_first_name: typed && text(body.parent_first_name) !== '' ? text(body.parent_first_name) : null,
+    parent_last_name: typed && text(body.parent_last_name) !== '' ? text(body.parent_last_name) : null,
     relationship_type: relationshipType,
     mapped_by: mappedBy,
     mapped_at: new Date().toISOString(),

@@ -124,26 +124,50 @@ export default async function AdminParentMappingPage({
         record the same person here.
       </p>
 
-      <div className="mb-4 mt-4 flex flex-wrap items-center gap-2">
-        {/*
-          "SDC students" only when the list IS the roster. Under a search these
-          counts describe what the search left (0081), and calling 3 matches
-          "3 SDC students" would misreport the size of the studio.
-        */}
-        <span className="rounded-full bg-canvas px-3 py-1.5 text-[12px] font-semibold text-ink-soft">
-          {search === ''
-            ? `${all} SDC ${all === 1 ? 'student' : 'students'}`
-            : `${all} matching ${all === 1 ? 'student' : 'students'}`}
-        </span>
-        <span
+      {/*
+        THE TWO NUMBERS THAT ARE THE STATUS OF THE JOB, read as numbers (9 Dec
+        2026). They were two pills of equal weight in a row of pills, so the
+        figure an admin opens this page for - how much is left - was the same
+        size as the word beside it. The number now leads and its label follows,
+        and the outstanding count takes the colour.
+
+        "SDC students" only when the list IS the roster. Under a search these
+        counts describe what the search left (0081), and calling 3 matches
+        "3 SDC students" would misreport the size of the studio.
+      */}
+      <div className="mb-5 mt-4 flex flex-wrap items-stretch gap-2.5">
+        <div className="rounded-[12px] border border-line bg-canvas px-3.5 py-2">
+          <div className="text-[18px] font-bold leading-tight tabular-nums text-ink">{all}</div>
+          <div className="text-[11.5px] text-ink-soft">
+            {search === ''
+              ? `SDC ${all === 1 ? 'student' : 'students'}`
+              : `matching ${all === 1 ? 'student' : 'students'}`}
+          </div>
+        </div>
+        <div
           className={
             outstanding > 0
-              ? 'rounded-full bg-amber-50 px-3 py-1.5 text-[12px] font-bold text-amber-700'
-              : 'rounded-full bg-green-50 px-3 py-1.5 text-[12px] font-bold text-green-700'
+              ? 'rounded-[12px] border border-amber-200 bg-amber-50 px-3.5 py-2'
+              : 'rounded-[12px] border border-green-200 bg-green-50 px-3.5 py-2'
           }
         >
-          {outstanding} still {outstanding === 1 ? 'needs' : 'need'} attention
-        </span>
+          <div
+            className={
+              outstanding > 0
+                ? 'text-[18px] font-bold leading-tight tabular-nums text-amber-700'
+                : 'text-[18px] font-bold leading-tight tabular-nums text-green-700'
+            }
+          >
+            {outstanding}
+          </div>
+          <div
+            className={
+              outstanding > 0 ? 'text-[11.5px] text-amber-800' : 'text-[11.5px] text-green-800'
+            }
+          >
+            still {outstanding === 1 ? 'needs' : 'need'} attention
+          </div>
+        </div>
       </div>
 
       {/*
