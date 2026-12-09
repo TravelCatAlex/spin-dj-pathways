@@ -898,16 +898,17 @@ function MappingForm({
               </div>
 
               {/*
-                THE NAME IS OPTIONAL AND THE ADDRESS IS NOT, and the admin is
-                told which is which. The address is how the form arrives; the
-                name only decides whether it opens "Hello Tara," or "Hello,".
-                Holding a child's lessons for want of a display name would be
-                the wrong trade.
+                NO LINE SAYING WHICH FIELD IS REQUIRED. It sat here until 9 Dec
+                2026 and was cut as noise: three labelled fields under a heading
+                that already explains itself did not need a fourth sentence, and
+                it was the second amber paragraph in one small box - which made
+                the first one, the warning that actually matters, read as more of
+                the same.
+
+                The rule it stated is still enforced, and still explained where
+                it is enforced: Save stays disabled until an address is typed,
+                and `readyTypedParent` refuses an empty one with a sentence.
               */}
-              <p className="mt-2 text-[12px] text-amber-900">
-                The email address is required. The name is optional &mdash;
-                without it the sign-off email opens &ldquo;Hello,&rdquo;.
-              </p>
             </div>
           ) : null}
 
