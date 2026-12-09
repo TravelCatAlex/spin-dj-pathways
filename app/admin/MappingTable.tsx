@@ -996,14 +996,32 @@ function MappingForm({
             warning alone.
           */}
           {typing ? (
-            <div className="mt-3 overflow-hidden rounded-[10px] border border-line bg-surface md:col-span-2">
+            /*
+              NO overflow-hidden ON THIS CARD, AND THAT IS A BUG FIX, NOT A
+              STYLE (9 Dec 2026).
+
+              It had it for one morning, to clip the header strip's fill to the
+              rounded corners. Opening the relationship dropdown then emptied
+              the card: the listbox is absolutely positioned and hangs below the
+              select, an overflow:hidden box counts an abs-positioned descendant
+              inside it toward its SCROLLABLE overflow, and the component
+              focuses the list when it opens. The browser scrolled the nearest
+              scrollable ancestor - this card - to bring the focused list into
+              view, which pushed all four fields up out of a box with no
+              scrollbar to bring them back.
+
+              overflow:hidden is not "don't paint outside me"; it is "scroll me
+              instead, silently". Any popup inside a clipped box is this bug.
+              The header strip rounds its own top corners instead.
+            */
+            <div className="mt-3 rounded-[10px] border border-line bg-surface md:col-span-2">
               {/*
                 NO "Search WellnessLiving instead" LINK IN THIS HEADER ANY MORE.
                 The segmented control sits directly above this card and already
                 shows which route is active; a second way back, three inches
                 below the first, is a second thing to keep in step with it.
               */}
-              <div className="border-b border-line bg-canvas px-3 py-2">
+              <div className="rounded-t-[9px] border-b border-line bg-canvas px-3 py-2">
                 <p className="text-[12px] font-bold text-ink">
                   A parent with no WellnessLiving profile
                 </p>
