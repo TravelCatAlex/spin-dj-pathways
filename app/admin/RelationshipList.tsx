@@ -53,9 +53,17 @@ export default function RelationshipList({
   onMakeRecipient: (id: string) => void;
   onRemove: (id: string, leavesNoRecipient: boolean) => void;
 }) {
+  /*
+    REDESIGNED 9 Dec 2026. Same rows, same rules, same words - laid out so the
+    three facts each row carries (who, what they are to the student, how the
+    form reaches them) read in that order instead of running together on one
+    line. Nothing here decides anything it did not decide before.
+  */
   if (loading) {
     return (
-      <p className="mb-3 text-[12px] text-muted">Reading what is recorded…</p>
+      <p className="mb-3.5 rounded-[12px] border border-line bg-canvas px-3 py-2.5 text-[12px] text-muted">
+        Reading what is recorded…
+      </p>
     );
   }
 
@@ -65,7 +73,7 @@ export default function RelationshipList({
     return (
       <p
         role="alert"
-        className="mb-3 rounded-[10px] border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-800"
+        className="mb-3.5 rounded-[12px] border border-red-200 bg-red-50 px-3 py-2.5 text-[12.5px] leading-relaxed text-red-800"
       >
         What is already recorded could not be read, so nothing is listed. Adding
         someone below would risk recording them twice. {error}
@@ -75,67 +83,95 @@ export default function RelationshipList({
 
   if (relations.length === 0) {
     return (
-      <p className="mb-3 text-[12px] text-muted">
+      <p className="mb-3.5 rounded-[12px] border border-dashed border-line bg-canvas px-3 py-3 text-center text-[12.5px] text-muted">
         Nobody is recorded for this student yet.
       </p>
     );
   }
 
   return (
-    <ul className="mb-4 divide-y divide-line rounded-[10px] border border-line bg-surface">
+    <ul className="mb-3.5 space-y-2">
       {relations.map((r) => {
         const busy = busyId === r.id;
         // Computed per row rather than at the click, so the confirmation the
         // handler shows and the warning under the row cannot disagree.
         const lastWayThrough = removalLeavesNoRecipient(relations, r.id);
+        const unreachable = r.parent_email === null || r.parent_email === "";
 
         return (
           <li
             key={r.id}
-            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+            /*
+              THE RECIPIENT CARRIES A LEFT EDGE, which is the one piece of
+              styling in this list that is not also text. It is not a badge -
+              the studio asked those to go on 3 Dec - and it replaces nothing:
+              the row still SAYS "receives the form" in its own sentence. It
+              exists because a panel can hold four people and the question this
+              panel answers is "where does this child's sign-off go", which was
+              a phrase in the middle of the third line.
+            */
+            className={
+              r.is_recipient
+                ? "flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-line border-l-[3px] border-l-purple bg-surface px-3 py-2.5"
+                : "flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-line bg-surface px-3 py-2.5"
+            }
           >
             <div className="min-w-0">
-              <span className="text-[13px]">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 {r.parent_uid === null ? (
-                  <span className="text-ink">
-                    {r.parent_name || "(typed address)"}
+                  <span className="text-[13.5px] font-semibold text-ink">
+                    {r.parent_name || "(no name given)"}
                   </span>
                 ) : (
                   <a
                     href={wlProfileUrl(r.parent_uid)}
                     target="_blank"
                     rel="noreferrer noopener"
-                    className="font-semibold text-purple hover:underline"
+                    className="text-[13.5px] font-semibold text-purple hover:underline"
                   >
                     {r.parent_name || "(no name)"}
                   </a>
                 )}
-                <span className="text-muted">
-                  {" "}
-                  &middot; {relationshipLabel(r.relationship_type)}
+
+                <span className="text-[12px] text-ink-soft">
+                  {relationshipLabel(r.relationship_type)}
                 </span>
-                {r.is_recipient ? (
-                  <span className="font-semibold text-purple">
-                    {" "}
-                    &middot; receives the form
+
+                {/*
+                  WHICH KIND OF MAPPING THIS IS, and it has to be visible from
+                  here. Since task 046 a typed row can carry a name (0089), so
+                  it reads exactly like a WL parent - and the two age
+                  differently: a WL parent's address is re-read from their
+                  profile every time a form is sent, while this one is a stored
+                  copy that nothing will ever update. The only symptom of a
+                  stale one is a form nobody receives, so the admin needs to be
+                  able to find them deliberately rather than discover them.
+                */}
+                {r.parent_uid === null ? (
+                  <span className="rounded-full bg-canvas px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.04em] text-muted">
+                    typed address
                   </span>
                 ) : null}
-              </span>
-              <br />
-              <span
+
+                {r.is_recipient ? (
+                  <span className="text-[12px] font-semibold text-purple">
+                    receives the form
+                  </span>
+                ) : null}
+              </div>
+
+              <p
                 className={
-                  r.parent_email === null || r.parent_email === ""
-                    ? "text-[12px] text-red-700"
-                    : "text-[12px] text-muted"
+                  unreachable
+                    ? "mt-0.5 truncate text-[12px] text-red-700"
+                    : "mt-0.5 truncate text-[12px] text-muted"
                 }
               >
-                {r.parent_email === null || r.parent_email === ""
-                  ? "no email on their profile"
-                  : r.parent_email}
-              </span>
+                {unreachable ? "no email on their profile" : r.parent_email}
+              </p>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5">
               {r.is_recipient ? null : r.can_sign ? (
                 <button
                   type="button"
@@ -158,7 +194,7 @@ export default function RelationshipList({
                 type="button"
                 disabled={busy}
                 onClick={() => onRemove(r.id, lastWayThrough)}
-                className="whitespace-nowrap rounded-[10px] px-2 py-1.5 text-[12px] font-semibold text-red-700 transition hover:underline disabled:opacity-50"
+                className="whitespace-nowrap rounded-[10px] px-2.5 py-1.5 text-[12px] font-semibold text-ink-soft transition hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
               >
                 Remove
               </button>

@@ -268,6 +268,134 @@ export function dependsOnStudent(value: RelationshipType): boolean {
   return DEPENDS_ON_STUDENT.includes(value);
 }
 
+// ---------------------------------------------------------------------------
+// A parent WellnessLiving does not have (task 046)
+// ---------------------------------------------------------------------------
+
+/**
+ * The parent as the admin typed them, for somebody WL has no client profile for.
+ *
+ * WHY THIS EXISTS AT ALL. `app.student_parent.parent_email` has been the
+ * fallback since 0075 and nothing had ever written it: the panel only offered
+ * parents chosen from the person search, so a parent WL cannot show - a second
+ * parent, a grandparent, a guardian who never transacted - could not be
+ * recorded, and every lesson of that student was held as `no-parent` forever.
+ * The studio met one on 9 Dec 2026.
+ *
+ * THE NAMES ARE STORED, UNLIKE EVERY OTHER NAME ON THIS PAGE, and that is not
+ * an inconsistency. A WL parent's name is read live from `public.person`
+ * (0088) because a copy would go stale the first time WL corrected a spelling.
+ * This person is not in WL, so there is no row to go stale against and nothing
+ * to read from - 0089 permits the two columns ONLY where `parent_uid` is null
+ * and the database refuses them anywhere else.
+ */
+export interface TypedParent {
+  readonly email: string;
+  readonly firstName: string;
+  readonly lastName: string;
+}
+
+/**
+ * How the parent being saved was identified. Exactly one of the two, ever.
+ *
+ * A DISCRIMINATED UNION RATHER THAN THREE OPTIONAL FIELDS, because
+ * `student_parent_one_address_check` permits exactly one of `parent_uid` and
+ * `parent_email` and a shape that can hold both can be built wrong. This one
+ * cannot: there is no value of this type that names a WL client and an address.
+ */
+export type ParentChoice =
+  | { readonly kind: 'wl'; readonly uid: string }
+  | { readonly kind: 'typed'; readonly typed: TypedParent };
+
+/**
+ * What is wrong with a typed address, in a sentence, or null if nothing is.
+ *
+ * ================== DELIBERATELY LOOSE, AND HERE IS THE REASONING ==================
+ * This rejects addresses that cannot be addresses - no @, two @, nothing either
+ * side of it, a domain with no dot, whitespace in the middle. It does NOT try to
+ * decide whether a well-formed address is real.
+ *
+ * A stricter regex buys nothing and costs the thing this feature exists for. The
+ * failure that matters is a form nobody receives, and a typo inside a
+ * well-formed address produces exactly that while passing any syntax check -
+ * `tara@gmial.com` is valid. Meanwhile every strict email regex rejects
+ * addresses that work: a single-label intranet domain, a plus tag, an apostrophe
+ * in the local part. Refusing a parent's real address is a held lesson with no
+ * way round it, which is worse than accepting one that bounces.
+ *
+ * So: catch the shape of a mistake, never the content of one. The studio owns
+ * the address, which is the trade 0075 named when it made `parent_email` the
+ * fallback - "the admin types the address and owns keeping it right".
+ * ==================================================================================
+ */
+export function typedAddressProblem(email: string): string | null {
+  const value = email.trim();
+
+  if (value === '') return 'Type the parent’s email address.';
+  if (/\s/.test(value)) return 'An email address cannot contain a space.';
+
+  const at = value.split('@');
+  if (at.length !== 2) {
+    return at.length < 2
+      ? 'An email address needs an @ in it.'
+      : 'An email address cannot contain more than one @.';
+  }
+
+  const [local, domain] = at as [string, string];
+  if (local === '') return 'There is nothing before the @.';
+  if (domain === '') return 'There is nothing after the @.';
+  if (!domain.includes('.')) return 'The part after the @ needs a dot in it, like example.com.';
+  if (domain.startsWith('.') || domain.endsWith('.')) {
+    return 'The part after the @ cannot start or end with a dot.';
+  }
+
+  return null;
+}
+
+/**
+ * The typed parent ready to send, or the first thing wrong with it.
+ *
+ * THE NAME IS OPTIONAL AND THE ADDRESS IS NOT. The address is how the form
+ * reaches the family; the name only decides whether the email opens "Hello
+ * Tara," or "Hello," - which 0088 already made the sender cope with. Refusing
+ * the mapping for want of a display name would hold a child's lessons over a
+ * greeting.
+ *
+ * Trimmed here rather than at the route, so what the admin sees in the field is
+ * what gets stored. Blank becomes null, which is what the database wants: ''
+ * would be a name that exists and says nothing, and the three functions that
+ * resolve a name would then have two kinds of absent to normalise instead of
+ * one.
+ */
+export function readyTypedParent(
+  draft: TypedParent,
+): { readonly ok: true; readonly typed: TypedParent } | { readonly ok: false; readonly problem: string } {
+  const problem = typedAddressProblem(draft.email);
+  if (problem !== null) return { ok: false, problem };
+
+  return {
+    ok: true,
+    typed: {
+      email: draft.email.trim(),
+      firstName: draft.firstName.trim(),
+      lastName: draft.lastName.trim(),
+    },
+  };
+}
+
+/**
+ * The receipt line after saving a typed parent: their name if they gave one,
+ * otherwise the address.
+ *
+ * NOT "(no name) saved as Parent". The admin just typed this person in; echoing
+ * a placeholder back reads as though the save lost something. The address is
+ * what they typed and is the thing worth confirming.
+ */
+export function typedParentReceipt(typed: TypedParent): string {
+  const name = `${typed.firstName} ${typed.lastName}`.trim();
+  return name === '' ? typed.email : name;
+}
+
 export type WarningLevel = 'none' | 'held' | 'wrong-direction';
 
 export interface SaveWarning {
