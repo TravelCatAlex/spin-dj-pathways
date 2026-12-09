@@ -857,7 +857,14 @@ function MappingForm({
                   : "rounded-[8px] px-3 py-1.5 text-[12px] font-semibold text-ink-soft transition hover:text-purple"
               }
             >
-              Type name and email
+              {/*
+                "Add manually", not "Type name and email" (9 Dec 2026). The
+                button named the fields it opens, which made it the odd one of
+                the pair: the other says what it searches, not what you type
+                into it. "Add" also echoes the heading beside it, so the two
+                read as one instruction - add someone, manually.
+              */}
+              Add manually
             </button>
           </div>
         </div>
