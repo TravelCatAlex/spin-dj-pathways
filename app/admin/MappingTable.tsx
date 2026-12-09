@@ -711,37 +711,53 @@ function MappingForm({
       */}
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-[260px] flex-[2]">
-          <label
-            htmlFor={`q-${row.uid}`}
-            className="mb-1 block text-[12px] font-semibold text-ink-soft"
-          >
-            Parent&rsquo;s name or email
-          </label>
-          <div className="flex gap-2">
-            <input
-              id={`q-${row.uid}`}
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                clearReceipt();
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void search();
-                }
-              }}
-              placeholder="Name, email address, or a WellnessLiving uid"
-              className="min-w-0 flex-1 rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-purple"
-            />
-            <button
-              type="button"
-              onClick={() => void search()}
-              className="shrink-0 rounded-[10px] border border-line bg-surface px-4 py-2 text-[13px] font-semibold text-purple shadow-sm transition hover:border-purple"
-            >
-              Search
-            </button>
-          </div>
+          {/*
+            THE SEARCH GOES AWAY WHILE THE TYPED FORM IS OPEN (9 Dec 2026).
+            Leaving it on screen offered two ways to name one parent at the same
+            moment, and only one of them could be saved - the database permits
+            exactly one of parent_uid and parent_email. A field that is visible,
+            empty and ignored reads as a field you forgot to fill in, and an
+            admin who typed into it and pressed Search would have watched their
+            typed entry be cleared by the result.
+
+            The way back is inside the amber box, next to the thing it replaces,
+            rather than being a third control to notice.
+          */}
+          {!typing ? (
+            <>
+              <label
+                htmlFor={`q-${row.uid}`}
+                className="mb-1 block text-[12px] font-semibold text-ink-soft"
+              >
+                Parent&rsquo;s name or email
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id={`q-${row.uid}`}
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    clearReceipt();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void search();
+                    }
+                  }}
+                  placeholder="Name, email address, or a WellnessLiving uid"
+                  className="min-w-0 flex-1 rounded-[10px] border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-purple"
+                />
+                <button
+                  type="button"
+                  onClick={() => void search()}
+                  className="shrink-0 rounded-[10px] border border-line bg-surface px-4 py-2 text-[13px] font-semibold text-purple shadow-sm transition hover:border-purple"
+                >
+                  Search
+                </button>
+              </div>
+            </>
+          ) : null}
 
           {/*
             THE RESULTS BELONG TO THE FIELD THAT PRODUCED THEM, so they sit
