@@ -33,14 +33,38 @@
  * cannot read must say so on the page rather than replace it with a stack trace.
  */
 
-/** Long enough for a cold start on the service, short enough that a click answers. */
+/**
+ * Long enough for a cold start on the service, short enough that a click
+ * answers. THE SEND's budget: it is a button, and a button that has not come
+ * back in eight seconds has failed as far as the person clicking it is
+ * concerned.
+ */
 const TIMEOUT_MS = 8000;
+
+/**
+ * The QUEUE's budget, which is not a click's.
+ *
+ * This read resolves the parent mapping for every student holding a lesson -
+ * one database round trip each, batched - because the stored reason goes stale
+ * (royalty-reporting task 047). On 10 Dec 2026 that was 64 students and the
+ * read took longer than 8 seconds, so this portal reported "the royalty service
+ * did not answer" about a service that was answering, and the admin saw an
+ * error page instead of their queue.
+ *
+ * A READ THAT IS DOING REAL WORK MUST NOT BE JUDGED BY A CLICK'S PATIENCE. The
+ * page is server-rendered, so this is a page load that is slow, not an
+ * interface that is frozen - and a slow queue is worth far more than a fast
+ * lie about one.
+ */
+const QUEUE_TIMEOUT_MS = 20000;
 
 /** One lesson awaiting release, exactly as the service sends it. */
 export interface AwaitingLesson {
   readonly id: string;
   readonly k_visit: string;
   readonly lesson_date: string | null;
+  /** The same date as `YYYY-MM-DD`, for the age in days. Absent from an older service. */
+  readonly lesson_date_iso?: string | null;
   readonly lesson_time: string | null;
   readonly student_name: string | null;
   readonly teacher_name: string | null;
@@ -50,6 +74,28 @@ export interface AwaitingLesson {
   readonly parent_email: string | null;
   readonly relationship_type: string | null;
   readonly url: string | null;
+}
+
+/**
+ * One lesson the sync held back because nobody is mapped to sign for it,
+ * exactly as the service sends it.
+ *
+ * NO `url` AND NO PARENT FIELDS, and the absence is the point: there is no
+ * address, which is why the lesson is in this list rather than the queue. A row
+ * here is cleared by mapping a parent on /admin, never by sending from here.
+ */
+export interface UnmappedLesson {
+  readonly id: string;
+  readonly k_visit: string;
+  readonly uid: string | null;
+  readonly lesson_date: string | null;
+  /** The same date as `YYYY-MM-DD`, for sorting and for a short range. */
+  readonly lesson_date_iso: string | null;
+  readonly lesson_time: string | null;
+  readonly student_name: string | null;
+  readonly teacher_name: string | null;
+  readonly course_code: string;
+  readonly fi_title: string | null;
 }
 
 export type QueueResult =
@@ -65,9 +111,31 @@ export type QueueResult =
        */
       readonly allowTestRecipient: boolean;
       readonly lessons: AwaitingLesson[];
+      /**
+       * Lessons stopped by `no-parent`. Empty from a service that predates the
+       * field, which is indistinguishable from a studio with nothing unmapped -
+       * and has to be, because the two repositories deploy separately.
+       */
+      readonly unmapped: UnmappedLesson[];
+      /**
+       * Today, `YYYY-MM-DD`, in the STUDIO's timezone — the date every "waiting
+       * 4 days" on this page is counted from.
+       *
+       * IT COMES FROM THE SERVICE RATHER THAN FROM `new Date()` HERE. These
+       * pages render on a server whose clock is UTC, and the studio is hours
+       * behind it; after 7pm local every row would read a day older than it is.
+       * The service holds the studio's timezone as configuration, so it is the
+       * one that can answer. Null from a service that predates the field, and
+       * then no age is drawn at all — a page that silently fell back to its own
+       * clock would be wrong for a third of every day with nothing to show it.
+       */
+      readonly asOf: string | null;
     }
   /** Named so the page can say which: not-configured here, or over there. */
-  | { readonly ok: false; readonly reason: 'not-configured' | 'unreachable' | 'refused' };
+  | {
+      readonly ok: false;
+      readonly reason: "not-configured" | "unreachable" | "refused";
+    };
 
 export type SendResult =
   | { readonly ok: true }
@@ -77,9 +145,12 @@ export type SendResult =
    * admin as itself - "this lesson is no longer attended" is a different thing
    * to know from "something went wrong".
    */
-  | { readonly ok: false; readonly reason: 'refused'; readonly kind: string }
+  | { readonly ok: false; readonly reason: "refused"; readonly kind: string }
   /** The approval is recorded; the send did not happen HERE. The pass will do it. */
-  | { readonly ok: false; readonly reason: 'not-configured' | 'unreachable' | 'failed' };
+  | {
+      readonly ok: false;
+      readonly reason: "not-configured" | "unreachable" | "failed";
+    };
 
 /**
  * The service URL for the queue, or for one lesson's send.
@@ -89,7 +160,7 @@ export type SendResult =
  * the path. A host is configuration and never appears in source.
  */
 export function serviceUrl(base: string, id?: string): string {
-  const trimmed = base.trim().replace(/\/+$/, '');
+  const trimmed = base.trim().replace(/\/+$/, "");
   return id === undefined ? trimmed : `${trimmed}?id=${encodeURIComponent(id)}`;
 }
 
@@ -102,9 +173,9 @@ interface Target {
 export function serviceTarget(
   env: Record<string, string | undefined> = process.env,
 ): Target | null {
-  const url = (env['SIGNOFF_SERVICE_URL'] ?? '').trim();
-  const token = (env['SIGNOFF_SERVICE_TOKEN'] ?? '').trim();
-  if (url === '' || token === '') return null;
+  const url = (env["SIGNOFF_SERVICE_URL"] ?? "").trim();
+  const token = (env["SIGNOFF_SERVICE_TOKEN"] ?? "").trim();
+  if (url === "" || token === "") return null;
   return { url, token };
 }
 
@@ -113,26 +184,26 @@ export async function fetchAwaiting(
   target: Target | null,
   fetchImpl: typeof fetch = fetch,
 ): Promise<QueueResult> {
-  if (target === null) return { ok: false, reason: 'not-configured' };
+  if (target === null) return { ok: false, reason: "not-configured" };
 
   let res: Response;
   try {
     res = await fetchImpl(serviceUrl(target.url), {
-      method: 'GET',
+      method: "GET",
       headers: { authorization: `Bearer ${target.token}` },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      cache: "no-store",
+      signal: AbortSignal.timeout(QUEUE_TIMEOUT_MS),
     });
   } catch {
     // No URL and no token in the log: only that it could not be reached.
-    console.error('signoff_queue', { outcome: 'unreachable' });
-    return { ok: false, reason: 'unreachable' };
+    console.error("signoff_queue", { outcome: "unreachable" });
+    return { ok: false, reason: "unreachable" };
   }
 
-  if (res.status === 503) return { ok: false, reason: 'not-configured' };
+  if (res.status === 503) return { ok: false, reason: "not-configured" };
   if (!res.ok) {
-    console.error('signoff_queue', { outcome: 'refused', status: res.status });
-    return { ok: false, reason: 'refused' };
+    console.error("signoff_queue", { outcome: "refused", status: res.status });
+    return { ok: false, reason: "refused" };
   }
 
   try {
@@ -140,6 +211,8 @@ export async function fetchAwaiting(
       require_approval?: unknown;
       allow_test_recipient?: unknown;
       lessons?: unknown;
+      unmapped?: unknown;
+      as_of?: unknown;
     };
     return {
       ok: true,
@@ -150,11 +223,25 @@ export async function fetchAwaiting(
       // way: each default is the safer side of its own flag. An older service
       // that has never heard of this must not have a field drawn for it.
       allowTestRecipient: body.allow_test_recipient === true,
-      lessons: Array.isArray(body.lessons) ? (body.lessons as AwaitingLesson[]) : [],
+      lessons: Array.isArray(body.lessons)
+        ? (body.lessons as AwaitingLesson[])
+        : [],
+      // Absent is an empty list, not a failure: an older service simply does
+      // not send this, and the page must still show the queue it did send.
+      unmapped: Array.isArray(body.unmapped)
+        ? (body.unmapped as UnmappedLesson[])
+        : [],
+      // Shape-checked, not just typed: anything that is not a plain date would
+      // make every age on the page nonsense, and no age is better than a wrong
+      // one. Same reason the field is nullable at all.
+      asOf:
+        typeof body.as_of === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.as_of)
+          ? body.as_of
+          : null,
     };
   } catch {
-    console.error('signoff_queue', { outcome: 'unreadable' });
-    return { ok: false, reason: 'refused' };
+    console.error("signoff_queue", { outcome: "unreadable" });
+    return { ok: false, reason: "refused" };
   }
 }
 
@@ -171,19 +258,19 @@ export async function requestSend(
   id: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<SendResult> {
-  if (target === null) return { ok: false, reason: 'not-configured' };
+  if (target === null) return { ok: false, reason: "not-configured" };
 
   let res: Response;
   try {
     res = await fetchImpl(serviceUrl(target.url, id), {
-      method: 'POST',
+      method: "POST",
       headers: { authorization: `Bearer ${target.token}` },
-      cache: 'no-store',
+      cache: "no-store",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {
-    console.error('signoff_send', { outcome: 'unreachable' });
-    return { ok: false, reason: 'unreachable' };
+    console.error("signoff_send", { outcome: "unreachable" });
+    return { ok: false, reason: "unreachable" };
   }
 
   let body: { ok?: unknown; kind?: unknown } = {};
@@ -197,10 +284,10 @@ export async function requestSend(
 
   // A 200 with ok:false is the service refusing this particular lesson, and the
   // admin is told which refusal. Anything else is a failure of the call.
-  if (res.status === 200 && typeof body.kind === 'string') {
-    return { ok: false, reason: 'refused', kind: body.kind };
+  if (res.status === 200 && typeof body.kind === "string") {
+    return { ok: false, reason: "refused", kind: body.kind };
   }
-  if (res.status === 503) return { ok: false, reason: 'not-configured' };
-  console.error('signoff_send', { outcome: 'failed', status: res.status });
-  return { ok: false, reason: 'failed' };
+  if (res.status === 503) return { ok: false, reason: "not-configured" };
+  console.error("signoff_send", { outcome: "failed", status: res.status });
+  return { ok: false, reason: "failed" };
 }
