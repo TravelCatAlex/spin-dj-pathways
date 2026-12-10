@@ -91,7 +91,38 @@ describe('a click that must not become a send', () => {
       const intent = sendIntent(LESSON, bad);
       expect(intent.kind, bad).toBe('blocked');
       if (intent.kind !== 'blocked') continue;
-      expect(intent.reason, bad).toContain('not an email address');
+      expect(intent.reason, bad).toBe('Invalid email format.');
+    }
+  });
+
+  // THE ONE THAT GOT THROUGH (10 Dec 2026). `Shiv.joshi@aliansoftware` satisfies
+  // the database's rule - something, an @, something - so the dialog asked the
+  // admin to confirm a send to an address that cannot receive mail. A lesson is
+  // consumed by the attempt, not by the delivery, so that send would have spent
+  // a real lesson on an address that does not exist.
+  it('blocks a domain with no dot, which the database would have allowed', () => {
+    const intent = sendIntent(LESSON, 'Shiv.joshi@aliansoftware');
+    expect(intent.kind).toBe('blocked');
+    if (intent.kind !== 'blocked') return;
+    expect(intent.reason).toBe('Invalid email format.');
+  });
+
+  it('blocks the other shapes a dotted domain rules out', () => {
+    for (const bad of ['a@b..com', 'a@b.c', 'a@b.', 'a@.com', 'a@b.c0m']) {
+      expect(sendIntent(LESSON, bad).kind, bad).toBe('blocked');
+    }
+  });
+
+  // The strictness is one-directional on purpose: anything accepted here is
+  // accepted by `signoff_approve` too, so the dialog never promises a send the
+  // database then refuses.
+  it('still accepts the addresses a tester actually types', () => {
+    for (const good of [
+      'tester@example.test',
+      'Shiv.joshi@aliansoftware.net',
+      'first.last+tag@sub.domain.co.uk',
+    ]) {
+      expect(sendIntent(LESSON, good).kind, good).toBe('confirm');
     }
   });
 
@@ -99,7 +130,7 @@ describe('a click that must not become a send', () => {
     const intent = sendIntent({ ...LESSON, parent_email: null }, '');
     expect(intent.kind).toBe('blocked');
     if (intent.kind !== 'blocked') return;
-    expect(intent.reason).toContain('no mapped parent');
+    expect(intent.reason).toContain('mapped parent');
   });
 
   it('treats a blank parent address as no parent at all', () => {

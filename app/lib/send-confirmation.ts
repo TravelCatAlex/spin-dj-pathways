@@ -27,8 +27,23 @@
  * phrased as a question has a Yes on it, and the Yes would be wrong.
  */
 
-/** Exactly the address shape `signoff_approve` enforces in SQL (`0087`). */
-const EMAIL = /^[^\s@]+@[^\s@]+$/;
+/**
+ * DELIBERATELY STRICTER THAN THE DATABASE. `signoff_approve` enforces
+ * `^[^\s@]+@[^\s@]+$` (`0087`), which is the right rule THERE - the column must
+ * not refuse an address a mail server would accept, intranet hosts included.
+ *
+ * It is the wrong rule here, as `Shiv.joshi@aliansoftware` demonstrated: no
+ * dot, no domain, accepted by that pattern, and the admin was asked to confirm
+ * a send to an address that cannot receive mail. The send would then be
+ * accepted, the lesson marked `sent`, and the form lost - a lesson is consumed
+ * by the attempt, not by the delivery.
+ *
+ * So the UI requires a dotted domain and an alphabetic top level. Being
+ * stricter than the backstop is safe in this direction and only this one: a
+ * typed address the UI accepts is always one the database will, so there is no
+ * state where the dialog promises a send that `signoff_approve` then refuses.
+ */
+const EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)*\.[A-Za-z]{2,}$/;
 
 /** The part of a queue row this decision needs. */
 export interface SendTarget {
@@ -67,7 +82,11 @@ export function sendIntent(lesson: SendTarget, typed: string): SendIntent {
   if (to !== '' && !EMAIL.test(to)) {
     return {
       kind: 'blocked',
-      reason: `“${to}” is not an email address. Nothing was sent — fix it or clear the box to send to the parent.`,
+      // SHORT, because of where it is drawn: inline in the row, beside the box
+      // the admin is still looking at. A sentence explaining what was not sent
+      // and how to fix it wrapped across the table and said what the unchanged
+      // row already says - nothing happened, the address is still there to edit.
+      reason: 'Invalid email format.',
     };
   }
 
@@ -76,8 +95,9 @@ export function sendIntent(lesson: SendTarget, typed: string): SendIntent {
   if (to === '' && parent === '') {
     return {
       kind: 'blocked',
-      reason:
-        'There is no mapped parent for this lesson, so there is nobody to send it to. Map a parent first, or type an address to send it elsewhere.',
+      // Short for the same reason, but it keeps the fix: unlike a typo, the
+      // admin cannot see this one by looking at the row they just clicked.
+      reason: 'No mapped parent — map one, or type an address.',
     };
   }
 

@@ -193,6 +193,19 @@ export default function ApprovalQueue({
             const state = states[lesson.id] ?? { kind: 'idle' };
             const note = describe(state);
             const done = state.kind === 'sent' || state.kind === 'refused';
+            /**
+             * A BLOCKED CLICK IS A PROBLEM WITH THE FIELD, so it is drawn under
+             * the field - not under the button with the send outcomes, where it
+             * sat a column away from the box the admin has to correct. Every
+             * other state describes what happened to the SEND, and those stay
+             * with the button.
+             *
+             * Unless the field is not drawn at all: with the override off, the
+             * only way to be blocked is an unmapped parent, and that message
+             * still has to appear somewhere.
+             */
+            const atField = allowTestRecipient && state.kind === 'blocked';
+            const errorId = `send-error-${lesson.id}`;
             return (
               <tr key={lesson.id} className="border-b border-line align-top last:border-b-0">
                 <td className="px-3 py-3">
@@ -251,10 +264,25 @@ export default function ApprovalQueue({
                         setAddresses((prev) => ({ ...prev, [lesson.id]: event.target.value }))
                       }
                       disabled={state.kind === 'sending' || done}
+                      aria-invalid={atField}
+                      // Tied to the message, so a screen reader reads the
+                      // refusal with the field rather than leaving it stranded.
+                      {...(atField ? { 'aria-describedby': errorId } : {})}
                       placeholder="leave blank for the parent"
                       aria-label={`Send ${lesson.student_name ?? 'this lesson'}'s form to this address instead of the parent`}
-                      className="w-56 rounded-[10px] border border-line bg-surface px-3 py-1.5 text-[12px] text-ink placeholder:text-muted focus:border-purple focus:outline-none disabled:opacity-50"
+                      className={`w-56 rounded-[10px] border bg-surface px-3 py-1.5 text-[12px] text-ink placeholder:text-muted focus:outline-none disabled:opacity-50 ${
+                        atField ? 'border-red-700 focus:border-red-700' : 'border-line focus:border-purple'
+                      }`}
                     />
+                    {atField && state.kind === 'blocked' ? (
+                      <span
+                        id={errorId}
+                        role="alert"
+                        className="mt-1 block text-[11px] text-red-800"
+                      >
+                        {state.detail}
+                      </span>
+                    ) : null}
                   </td>
                 ) : null}
                 <td className="px-3 py-3 text-right">
@@ -278,7 +306,7 @@ export default function ApprovalQueue({
                         ? 'Send'
                         : 'Send to that address'}
                   </button>
-                  {note === null ? null : (
+                  {note === null || atField ? null : (
                     <span
                       className={`mt-2 block text-[11px] ${note.tone}`}
                       role={state.kind === 'error' ? 'alert' : 'status'}
