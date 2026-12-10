@@ -37,7 +37,22 @@ export default function ViewTabs({
   waitingCount?: number | null;
   search: string;
 }) {
-  const tabs: ReadonlyArray<{ id: RosterView; label: string; count: number }> = [
+  const tabs: ReadonlyArray<{
+    id: RosterView;
+    label: string;
+    count: number;
+    /**
+     * The count this tab is a part OF, for a tab that narrows another.
+     *
+     * FOUR CHIPS IN A ROW ARE A SUM INVITATION, and the first person to see
+     * this page added them up: 131 + 7 + 87 = 225, against an All of 218. The
+     * arithmetic was right and the tabs were wrong to invite it - the seven
+     * are counted INSIDE the 131, never beside it, because SQL forces the held
+     * count to zero for any student who is ready. "7 of 131" is the whole
+     * explanation, and it does not need reading.
+     */
+    of?: number;
+  }> = [
     { id: 'all', label: 'All', count: attentionCount + linkedCount },
     { id: 'attention', label: 'Needs attention', count: attentionCount },
     // THE SUBSET OF "NEEDS ATTENTION" THAT IS ACTUALLY HOLDING AN EMAIL UP,
@@ -46,7 +61,14 @@ export default function ViewTabs({
     // narrows, not at the end, because that is what it is for.
     ...(waitingCount === null
       ? []
-      : [{ id: 'waiting' as RosterView, label: 'Lessons waiting', count: waitingCount }]),
+      : [
+          {
+            id: 'waiting' as RosterView,
+            label: 'Lessons waiting',
+            count: waitingCount,
+            of: attentionCount,
+          },
+        ]),
     { id: 'linked', label: 'Linked', count: linkedCount },
   ];
 
@@ -59,6 +81,9 @@ export default function ViewTabs({
             key={tab.id}
             href={rosterHref(tab.id, 1, search)}
             aria-current={active ? 'page' : undefined}
+            // Drawn tight against the tab it narrows rather than spaced evenly
+            // with the rest: the gap is what says these are four peers.
+            style={tab.of === undefined ? undefined : { marginLeft: '-4px' }}
             className={
               active
                 ? 'rounded-full bg-purple px-3.5 py-1.5 text-[12px] font-bold text-white shadow-sm'
@@ -77,6 +102,15 @@ export default function ViewTabs({
             >
               {tab.count}
             </span>
+            {/* THE DENOMINATOR, which is the entire fix: a tab reading "7 of
+                131" cannot be added to the 131 beside it. Only on a tab that
+                is part of another - the three that partition the roster say
+                nothing, because they do add up. */}
+            {tab.of === undefined ? null : (
+              <span className={active ? 'ml-1 opacity-70' : 'ml-1 text-muted'}>
+                of {tab.of}
+              </span>
+            )}
           </Link>
         );
       })}

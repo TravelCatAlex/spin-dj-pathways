@@ -192,8 +192,11 @@ export default async function AdminParentMappingPage({
             <div className="text-[18px] font-bold leading-tight tabular-nums text-amber-700">
               {waiting}
             </div>
+            {/* "of those" for the reason the tab carries a denominator: this
+                number is PART of the one beside it, not a third group, and three
+                tiles in a row read as a total waiting to be added. */}
             <div className="text-[11.5px] text-amber-800">
-              {waiting === 1 ? 'is' : 'are'} holding up{' '}
+              of those, holding up{' '}
               {waitingLessons === 1 ? 'a lesson' : `${String(waitingLessons)} lessons`}
             </div>
           </div>
