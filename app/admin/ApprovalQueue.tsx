@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { sendIntent } from '../lib/send-confirmation';
 import type { AwaitingLesson } from '../lib/signoff-service';
 
 /**
@@ -33,6 +34,12 @@ type RowState =
   | { readonly kind: 'queued'; readonly reason: string }
   /** The service refused this lesson outright - it should not be sent at all. */
   | { readonly kind: 'refused'; readonly detail: string }
+  /**
+   * The click never became a request: a malformed address, or nobody to send to.
+   * NOT 'refused' and NOT 'error' - nothing has happened yet and the row is
+   * still sendable, so it must not be disabled the way a sent row is.
+   */
+  | { readonly kind: 'blocked'; readonly detail: string }
   | { readonly kind: 'error'; readonly detail: string };
 
 /** The service's own words, in the admin's. */
@@ -69,6 +76,8 @@ function describe(state: RowState): { text: string; tone: string } | null {
       };
     case 'refused':
       return { text: state.detail, tone: 'text-ink-soft' };
+    case 'blocked':
+      return { text: state.detail, tone: 'text-red-800' };
     case 'error':
       return { text: state.detail, tone: 'text-red-800' };
     default:
@@ -91,8 +100,30 @@ export default function ApprovalQueue({
   const set = (id: string, state: RowState) =>
     setStates((prev) => ({ ...prev, [id]: state }));
 
-  async function send(id: string) {
-    const to = (addresses[id] ?? '').trim();
+  async function send(lesson: AwaitingLesson) {
+    const id = lesson.id;
+
+    // THE LAST GATE, AND IT ASKS BEFORE IT ACTS. Everything after this line is
+    // irreversible: once the route answers `approved: true` the lesson is going
+    // out, by this click or by the hourly release pass. The dialog names the
+    // ADDRESS, because "Send" and "Send to that address" on a button tell an
+    // admin what kind of send it is and not who receives it.
+    const intent = sendIntent(lesson, addresses[id] ?? '');
+    if (intent.kind === 'blocked') {
+      set(id, { kind: 'blocked', detail: intent.reason });
+      return;
+    }
+    // Cancel leaves the row exactly as it was - idle, still typed in, still
+    // sendable. A cancelled click must not look like something that happened.
+    if (!window.confirm(intent.message)) {
+      set(id, { kind: 'idle' });
+      return;
+    }
+
+    // From the intent, not read again from state: the admin agreed to THAT
+    // address, and re-reading the box here is how a confirmed send and an
+    // actual send come to disagree.
+    const to = intent.to ?? '';
     set(id, { kind: 'sending' });
     try {
       const response = await fetch('/api/v1/admin/signoff-queue', {
@@ -162,6 +193,19 @@ export default function ApprovalQueue({
             const state = states[lesson.id] ?? { kind: 'idle' };
             const note = describe(state);
             const done = state.kind === 'sent' || state.kind === 'refused';
+            /**
+             * A BLOCKED CLICK IS A PROBLEM WITH THE FIELD, so it is drawn under
+             * the field - not under the button with the send outcomes, where it
+             * sat a column away from the box the admin has to correct. Every
+             * other state describes what happened to the SEND, and those stay
+             * with the button.
+             *
+             * Unless the field is not drawn at all: with the override off, the
+             * only way to be blocked is an unmapped parent, and that message
+             * still has to appear somewhere.
+             */
+            const atField = allowTestRecipient && state.kind === 'blocked';
+            const errorId = `send-error-${lesson.id}`;
             return (
               <tr key={lesson.id} className="border-b border-line align-top last:border-b-0">
                 <td className="px-3 py-3">
@@ -220,16 +264,31 @@ export default function ApprovalQueue({
                         setAddresses((prev) => ({ ...prev, [lesson.id]: event.target.value }))
                       }
                       disabled={state.kind === 'sending' || done}
+                      aria-invalid={atField}
+                      // Tied to the message, so a screen reader reads the
+                      // refusal with the field rather than leaving it stranded.
+                      {...(atField ? { 'aria-describedby': errorId } : {})}
                       placeholder="leave blank for the parent"
                       aria-label={`Send ${lesson.student_name ?? 'this lesson'}'s form to this address instead of the parent`}
-                      className="w-56 rounded-[10px] border border-line bg-surface px-3 py-1.5 text-[12px] text-ink placeholder:text-muted focus:border-purple focus:outline-none disabled:opacity-50"
+                      className={`w-56 rounded-[10px] border bg-surface px-3 py-1.5 text-[12px] text-ink placeholder:text-muted focus:outline-none disabled:opacity-50 ${
+                        atField ? 'border-red-700 focus:border-red-700' : 'border-line focus:border-purple'
+                      }`}
                     />
+                    {atField && state.kind === 'blocked' ? (
+                      <span
+                        id={errorId}
+                        role="alert"
+                        className="mt-1 block text-[11px] text-red-800"
+                      >
+                        {state.detail}
+                      </span>
+                    ) : null}
                   </td>
                 ) : null}
                 <td className="px-3 py-3 text-right">
                   <button
                     type="button"
-                    onClick={() => void send(lesson.id)}
+                    onClick={() => void send(lesson)}
                     // A sent or refused row cannot be clicked again. Not a
                     // correctness guard - `signoff_approve` is idempotent and
                     // the send re-checks - but a second click on a row that has
@@ -247,7 +306,7 @@ export default function ApprovalQueue({
                         ? 'Send'
                         : 'Send to that address'}
                   </button>
-                  {note === null ? null : (
+                  {note === null || atField ? null : (
                     <span
                       className={`mt-2 block text-[11px] ${note.tone}`}
                       role={state.kind === 'error' ? 'alert' : 'status'}

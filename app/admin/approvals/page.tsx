@@ -98,7 +98,7 @@ export default async function AdminApprovalsPage() {
           <strong className="font-semibold">Testing: you can send to another address.</strong> Fill
           in &ldquo;Send to instead&rdquo; on a row and that lesson is emailed there rather than to
           the parent. It is the real send &mdash; the lesson is marked sent and the parent will not
-          receive it afterwards, and reminders follow the address you typed.
+          receive it afterwards.
         </p>
       ) : null}
 
