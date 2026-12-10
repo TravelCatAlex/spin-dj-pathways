@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { sendIntent } from '../lib/send-confirmation';
 import type { AwaitingLesson } from '../lib/signoff-service';
 
 /**
@@ -33,6 +34,12 @@ type RowState =
   | { readonly kind: 'queued'; readonly reason: string }
   /** The service refused this lesson outright - it should not be sent at all. */
   | { readonly kind: 'refused'; readonly detail: string }
+  /**
+   * The click never became a request: a malformed address, or nobody to send to.
+   * NOT 'refused' and NOT 'error' - nothing has happened yet and the row is
+   * still sendable, so it must not be disabled the way a sent row is.
+   */
+  | { readonly kind: 'blocked'; readonly detail: string }
   | { readonly kind: 'error'; readonly detail: string };
 
 /** The service's own words, in the admin's. */
@@ -69,6 +76,8 @@ function describe(state: RowState): { text: string; tone: string } | null {
       };
     case 'refused':
       return { text: state.detail, tone: 'text-ink-soft' };
+    case 'blocked':
+      return { text: state.detail, tone: 'text-red-800' };
     case 'error':
       return { text: state.detail, tone: 'text-red-800' };
     default:
@@ -91,8 +100,30 @@ export default function ApprovalQueue({
   const set = (id: string, state: RowState) =>
     setStates((prev) => ({ ...prev, [id]: state }));
 
-  async function send(id: string) {
-    const to = (addresses[id] ?? '').trim();
+  async function send(lesson: AwaitingLesson) {
+    const id = lesson.id;
+
+    // THE LAST GATE, AND IT ASKS BEFORE IT ACTS. Everything after this line is
+    // irreversible: once the route answers `approved: true` the lesson is going
+    // out, by this click or by the hourly release pass. The dialog names the
+    // ADDRESS, because "Send" and "Send to that address" on a button tell an
+    // admin what kind of send it is and not who receives it.
+    const intent = sendIntent(lesson, addresses[id] ?? '');
+    if (intent.kind === 'blocked') {
+      set(id, { kind: 'blocked', detail: intent.reason });
+      return;
+    }
+    // Cancel leaves the row exactly as it was - idle, still typed in, still
+    // sendable. A cancelled click must not look like something that happened.
+    if (!window.confirm(intent.message)) {
+      set(id, { kind: 'idle' });
+      return;
+    }
+
+    // From the intent, not read again from state: the admin agreed to THAT
+    // address, and re-reading the box here is how a confirmed send and an
+    // actual send come to disagree.
+    const to = intent.to ?? '';
     set(id, { kind: 'sending' });
     try {
       const response = await fetch('/api/v1/admin/signoff-queue', {
@@ -229,7 +260,7 @@ export default function ApprovalQueue({
                 <td className="px-3 py-3 text-right">
                   <button
                     type="button"
-                    onClick={() => void send(lesson.id)}
+                    onClick={() => void send(lesson)}
                     // A sent or refused row cannot be clicked again. Not a
                     // correctness guard - `signoff_approve` is idempotent and
                     // the send re-checks - but a second click on a row that has
