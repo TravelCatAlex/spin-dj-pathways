@@ -45,6 +45,26 @@ export interface RosterRow {
   readonly relationship_count: number;
   /** Decided by `signoff_admin_roster()` (0078), not here — see `RowState`. */
   readonly state: RowState;
+  /**
+   * How many attended lessons are stuck behind this student's missing mapping,
+   * and the date of the earliest (migration 0090).
+   *
+   * THE ROW'S OWN FACT, like `relationship_count` and for the same reason: it
+   * describes this student and cannot outlive the row. The whole-roster totals
+   * are in `RosterCounts`.
+   *
+   * ZERO FOR A STUDENT WHO IS READY, decided in SQL and not here. A lesson's
+   * `skip_reason` records what was true when it was processed, and 57 of the 64
+   * students holding one on 10 Dec 2026 had been mapped since. The gate lives
+   * beside the state it depends on so that this page and the approvals page
+   * cannot disagree about who is waiting.
+   *
+   * OPTIONAL, because the database is migrated separately from this portal: a
+   * portal deployed ahead of 0090 reads undefined and draws no badge, no tab
+   * and no tile, rather than a zero that would read as "nothing is waiting".
+   */
+  readonly held_lesson_count?: number | null;
+  readonly held_since?: string | null;
 }
 
 /**
@@ -119,6 +139,53 @@ export interface RosterCounts {
   readonly all_count: number;
   readonly attention_count: number;
   readonly linked_count: number;
+  /**
+   * How many students are holding attended lessons, and how many lessons that
+   * is (migration 0090). Two numbers because they answer two questions: the
+   * first is how many mappings would clear the backlog, the second how big the
+   * backlog is - 7 students and 12 lessons on 10 Dec 2026.
+   *
+   * Optional for the reason the row's own count is: the database migrates
+   * separately from this portal.
+   */
+  readonly waiting_count?: number | null;
+  readonly waiting_lesson_count?: number | null;
+}
+
+/**
+ * The held-lesson count as a number, from a row or a counts object that may not
+ * carry one at all.
+ *
+ * ABSENT AND ZERO ARE NOT THE SAME THING and this is the one place that decides
+ * what to do about it. Absent means a database that has not been migrated: the
+ * page draws nothing rather than claiming nothing is waiting. Both arrive here
+ * as 0 - what differs is `heldCount` being asked at all, which the callers gate
+ * on `hasWaiting` below.
+ *
+ * Numbers rather than `?? 0` at every call site because PostgREST sends bigint
+ * as a STRING: `count(*)` over 12 lessons arrives as "12", and "12" > 0 is true
+ * while "12" + 1 is "121". Every other count on this page goes through
+ * `Number()` for the same reason.
+ */
+export function heldCount(value: number | string | null | undefined): number {
+  const n = Number(value ?? 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/**
+ * Does this database know about held lessons at all?
+ *
+ * The question a tile and a tab must ask before drawing themselves, and it is
+ * NOT "is the count more than zero": a studio with nothing waiting and a portal
+ * running ahead of its migration look identical through `heldCount`. Only the
+ * presence of the field tells them apart.
+ */
+export function hasWaiting(counts: RosterCounts | undefined): boolean {
+  return (
+    counts !== undefined &&
+    counts.waiting_count !== undefined &&
+    counts.waiting_count !== null
+  );
 }
 
 /**
@@ -220,6 +287,10 @@ export function totalForView(view: RosterView, counts: RosterCounts | undefined)
 
   if (view === 'attention') return attention;
   if (view === 'linked') return linked;
+  // 0090. Absent - an un-migrated database - pages as though the view were
+  // empty, which is what the table will show anyway; the tab that reaches it
+  // is not drawn at all.
+  if (view === 'waiting') return heldCount(counts?.waiting_count);
   return all;
 }
 
@@ -567,9 +638,9 @@ export function pageWindow(
  * list; `all` is both, and stays the default so a bare /admin behaves as it
  * always has.
  */
-export type RosterView = 'all' | 'attention' | 'linked';
+export type RosterView = 'all' | 'attention' | 'linked' | 'waiting';
 
-const VIEWS: ReadonlyArray<RosterView> = ['all', 'attention', 'linked'];
+const VIEWS: ReadonlyArray<RosterView> = ['all', 'attention', 'linked', 'waiting'];
 
 /**
  * The view out of the URL.

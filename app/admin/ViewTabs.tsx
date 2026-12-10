@@ -22,16 +22,31 @@ export default function ViewTabs({
   view,
   attentionCount,
   linkedCount,
+  waitingCount = null,
   search,
 }: {
   view: RosterView;
   attentionCount: number;
   linkedCount: number;
+  /**
+   * How many students are holding attended lessons (0090), or null when the
+   * database does not know - then the tab is not drawn at all. NOT zero for
+   * that case: a studio with nothing waiting and a portal running ahead of its
+   * migration would look the same, and one of them has a real answer.
+   */
+  waitingCount?: number | null;
   search: string;
 }) {
   const tabs: ReadonlyArray<{ id: RosterView; label: string; count: number }> = [
     { id: 'all', label: 'All', count: attentionCount + linkedCount },
     { id: 'attention', label: 'Needs attention', count: attentionCount },
+    // THE SUBSET OF "NEEDS ATTENTION" THAT IS ACTUALLY HOLDING AN EMAIL UP,
+    // and the reason this tab exists: 7 of those 131 students on 10 Dec 2026.
+    // The other 124 are children nobody has taught yet. Sits beside the tab it
+    // narrows, not at the end, because that is what it is for.
+    ...(waitingCount === null
+      ? []
+      : [{ id: 'waiting' as RosterView, label: 'Lessons waiting', count: waitingCount }]),
     { id: 'linked', label: 'Linked', count: linkedCount },
   ];
 
@@ -51,7 +66,17 @@ export default function ViewTabs({
             }
           >
             {tab.label}
-            <span className={active ? 'ml-1.5 opacity-80' : 'ml-1.5 text-muted'}>{tab.count}</span>
+            <span
+              className={
+                active
+                  ? 'ml-1.5 opacity-80'
+                  : tab.id === 'waiting' && tab.count > 0
+                    ? 'ml-1.5 font-bold text-amber-700'
+                    : 'ml-1.5 text-muted'
+              }
+            >
+              {tab.count}
+            </span>
           </Link>
         );
       })}
