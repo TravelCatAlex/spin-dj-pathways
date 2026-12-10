@@ -13,6 +13,7 @@ import type {
 } from "../lib/signoff-mapping";
 import {
   fiSummary,
+  heldCount,
   readyTypedParent,
   relationshipLabel,
   relationshipMore,
@@ -21,6 +22,9 @@ import {
   withPinnedRow,
   wlProfileUrl,
 } from "../lib/signoff-mapping";
+// The same "2026-12-06" -> "6 Dec" the approvals page uses, so one date does
+// not read two ways across two screens. Sliced, never parsed through a Date.
+import { shortDate } from "../lib/unmapped-students";
 import RelationshipList from "./RelationshipList";
 import RelationshipSelect from "./RelationshipSelect";
 
@@ -146,6 +150,11 @@ export default function MappingTable({ roster, options, view }: Props) {
             // Decided by signoff_admin_roster() (0078), so the badge and the
             // count above the table can never disagree.
             const state = row.state;
+            // 0090. Zero for a student who is ready, decided in SQL beside the
+            // state it depends on - so this badge cannot contradict the one
+            // next to it, and cannot send an admin to map a parent who is
+            // already mapped.
+            const held = heldCount(row.held_lesson_count);
             const open = openUid === row.uid;
             return (
               <Fragment key={row.uid}>
@@ -277,6 +286,27 @@ export default function MappingTable({ roster, options, view }: Props) {
                         />
                         {STATE[state].label}
                       </span>
+                      {/*
+                        WHAT IS ACTUALLY STUCK BEHIND THIS ROW, and the reason
+                        this column is worth reading twice. "No parent
+                        recorded" is true of 131 students; it is URGENT for the
+                        7 who have attended lessons that cannot be emailed
+                        until somebody acts. The state badge cannot say which
+                        is which, and an admin working down the list has no
+                        other way to tell.
+
+                        Under the badge rather than beside it: the row is
+                        already five columns wide, and this is a detail OF the
+                        state, not a second state.
+                      */}
+                      {held === 0 ? null : (
+                        <span className="mt-1 block text-[11px] font-semibold text-amber-800">
+                          {held === 1 ? "1 lesson waiting" : `${String(held)} lessons waiting`}
+                          {typeof row.held_since === "string" && row.held_since !== ""
+                            ? ` · since ${shortDate(row.held_since) ?? row.held_since}`
+                            : ""}
+                        </span>
+                      )}
                     </td>
                   ) : null}
                   <td className={`${CELL} whitespace-nowrap text-right`}>

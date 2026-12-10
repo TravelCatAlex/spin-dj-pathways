@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { sendIntent } from '../lib/send-confirmation';
 import type { AwaitingLesson } from '../lib/signoff-service';
+import { daysWaiting, waitingLabel } from '../lib/waiting-age';
 
 /**
  * The approval queue's one interactive part: a row, and a Send button.
@@ -88,10 +89,18 @@ function describe(state: RowState): { text: string; tone: string } | null {
 export default function ApprovalQueue({
   lessons,
   allowTestRecipient = false,
+  asOf = null,
 }: {
   lessons: readonly AwaitingLesson[];
   /** Drawn only when the service allows it; defaulted off, never guessed on. */
   allowTestRecipient?: boolean;
+  /**
+   * Today, in the studio's timezone, from the service. Null means no age is
+   * drawn at all - this component must never reach for its own clock, which in
+   * the browser is the ADMIN's and in the server render is the host's, and
+   * neither is the studio's. See `../lib/waiting-age`.
+   */
+  asOf?: string | null;
 }) {
   const [states, setStates] = useState<Readonly<Record<string, RowState>>>({});
   /** What is typed in each row's "Send to instead" box. Empty means the parent. */
@@ -192,6 +201,9 @@ export default function ApprovalQueue({
           {lessons.map((lesson) => {
             const state = states[lesson.id] ?? { kind: 'idle' };
             const note = describe(state);
+            const waiting = waitingLabel(
+              daysWaiting(lesson.lesson_date_iso ?? null, asOf),
+            );
             const done = state.kind === 'sent' || state.kind === 'refused';
             /**
              * A BLOCKED CLICK IS A PROBLEM WITH THE FIELD, so it is drawn under
@@ -219,6 +231,15 @@ export default function ApprovalQueue({
                     {lesson.teacher_name ?? 'Teacher unknown'}
                     {lesson.fi_title === null ? '' : ` · ${lesson.fi_title}`}
                   </span>
+                  {/* HOW LONG IT HAS SAT HERE, which the date alone does not
+                      say: an admin reading "December 6" has to know today's
+                      date and subtract, on every row. Absent rather than
+                      guessed when the service sent no date to count from. */}
+                  {waiting === null ? null : (
+                    <span className="mt-1.5 inline-flex items-center rounded-full bg-canvas px-2 py-0.5 text-[11px] font-semibold text-ink-soft">
+                      waiting {waiting}
+                    </span>
+                  )}
                 </td>
                 <td className="px-3 py-3 text-[13px] text-ink">
                   {lesson.student_name ?? <span className="text-muted">&mdash;</span>}
@@ -228,13 +249,27 @@ export default function ApprovalQueue({
                     <span className="text-[12px] text-muted">nobody mapped</span>
                   ) : (
                     <>
-                      <span className="block text-[13px] text-ink">
-                        {lesson.parent_name ?? lesson.parent_email}
-                      </span>
-                      {/* The ADDRESS, always, even when a name is shown above it:
+                      {/* THE ADDRESS IS NEVER WRITTEN TWICE. The name line used
+                          to fall back to the address, so a mapping with no name
+                          - which is every typed-in parent, and was all four
+                          rows on 10 Dec 2026 - printed the same string above
+                          itself. The address is the part that must always show:
                           the admin is approving where an email goes, and a name
                           alone does not tell them that. */}
-                      <span className="block text-[11px] text-muted">{lesson.parent_email}</span>
+                      {lesson.parent_name === null ? null : (
+                        <span className="block text-[13px] text-ink">
+                          {lesson.parent_name}
+                        </span>
+                      )}
+                      <span
+                        className={
+                          lesson.parent_name === null
+                            ? 'block text-[13px] text-ink'
+                            : 'block text-[11px] text-muted'
+                        }
+                      >
+                        {lesson.parent_email}
+                      </span>
                     </>
                   )}
                 </td>

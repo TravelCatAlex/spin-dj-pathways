@@ -2,6 +2,8 @@ import Card from '../components/molecules/Card';
 import { readOnlyClient } from '../lib/require-role';
 import type { RelationshipOption, RosterCounts, RosterRow } from '../lib/signoff-mapping';
 import {
+  hasWaiting,
+  heldCount,
   pageWindow,
   parsePage,
   parseSearch,
@@ -111,6 +113,11 @@ export default async function AdminParentMappingPage({
   const outstanding = Number(counts?.attention_count ?? 0);
   const linked = Number(counts?.linked_count ?? 0);
   const all = Number(counts?.all_count ?? 0);
+  // 0090. `waiting` is null, not zero, when the database has not been migrated:
+  // a studio with nothing waiting and a portal running ahead of its migration
+  // are different states, and only one of them is worth drawing a tile about.
+  const waiting = hasWaiting(counts) ? heldCount(counts?.waiting_count) : null;
+  const waitingLessons = heldCount(counts?.waiting_lesson_count);
   const total = totalForView(view, counts);
   const window = pageWindow(page, PAGE_SIZE, total, roster.length);
 
@@ -168,6 +175,32 @@ export default async function AdminParentMappingPage({
             still {outstanding === 1 ? 'needs' : 'need'} attention
           </div>
         </div>
+
+        {/*
+          THE ONLY NUMBER ON THIS PAGE THAT IS URGENT (0090). "Needs attention"
+          counts every student without a parent recorded - 131 on 10 Dec 2026 -
+          but only 7 of them were holding an attended lesson that cannot be
+          emailed until somebody acts. The rest are children nobody has taught
+          yet. Given equal weight, the seven are invisible.
+
+          Drawn only when there ARE some: an amber tile reading 0 is a standing
+          warning about nothing. And not at all from a database without 0090,
+          which is why `waiting` is null rather than zero there.
+        */}
+        {waiting === null || waiting === 0 ? null : (
+          <div className="rounded-[12px] border border-amber-300 bg-amber-50 px-3.5 py-2">
+            <div className="text-[18px] font-bold leading-tight tabular-nums text-amber-700">
+              {waiting}
+            </div>
+            {/* "of those" for the reason the tab carries a denominator: this
+                number is PART of the one beside it, not a third group, and three
+                tiles in a row read as a total waiting to be added. */}
+            <div className="text-[11.5px] text-amber-800">
+              of those, holding up{' '}
+              {waitingLessons === 1 ? 'a lesson' : `${String(waitingLessons)} lessons`}
+            </div>
+          </div>
+        )}
       </div>
 
       {/*
@@ -180,7 +213,13 @@ export default async function AdminParentMappingPage({
         to its own line under the tabs instead of squeezing them.
       */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <ViewTabs view={view} attentionCount={outstanding} linkedCount={linked} search={search} />
+        <ViewTabs
+          view={view}
+          attentionCount={outstanding}
+          linkedCount={linked}
+          waitingCount={waiting}
+          search={search}
+        />
         <RosterSearch view={view} search={search} />
       </div>
 
