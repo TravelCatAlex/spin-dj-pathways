@@ -130,12 +130,82 @@ export type QueueResult =
        * clock would be wrong for a third of every day with nothing to show it.
        */
       readonly asOf: string | null;
+      /**
+       * Present only when a page was asked for and the service answered with
+       * paging (royalty-reporting, 16 Dec 2026). Absent from an older service,
+       * which sends the first 200 rows and no total - the page then counts what
+       * it was given, as it always did.
+       */
+      readonly paging?: QueuePaging;
     }
   /** Named so the page can say which: not-configured here, or over there. */
   | {
       readonly ok: false;
       readonly reason: "not-configured" | "unreachable" | "refused";
     };
+
+/** Which page of the queue to ask for. */
+export interface PageRequest {
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+/**
+ * What one page of the queue cannot say about the whole of it, as the service
+ * computed it. `total` is EVERY lesson waiting: counting the rows in hand told
+ * the admin "200" while 221 waited, because 200 was the read's cap.
+ */
+export interface QueuePaging {
+  readonly total: number;
+  readonly page: number;
+  readonly pageSize: number;
+  /** The oldest waiting lesson's date across all pages, `YYYY-MM-DD`, or null. */
+  readonly oldestDateIso: string | null;
+}
+
+/** The queue URL, with a page asked for when there is one. */
+export function queueUrl(base: string, page?: PageRequest): string {
+  const url = serviceUrl(base);
+  if (page === undefined) return url;
+  const join = url.includes("?") ? "&" : "?";
+  return `${url}${join}page=${String(page.page)}&limit=${String(page.pageSize)}`;
+}
+
+const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A whole number at or above `min`, or null - a field we did not get. */
+function wholeAtLeast(value: unknown, min: number): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= min
+    ? value
+    : null;
+}
+
+/**
+ * The paging fields, all or nothing. A service that sent a total but no page
+ * (or the reverse) is not one this page can draw a pager from, and a half-read
+ * pager is worse than none: it would page through a list it cannot count.
+ */
+function readPaging(body: {
+  total?: unknown;
+  page?: unknown;
+  page_size?: unknown;
+  oldest_lesson_date_iso?: unknown;
+}): QueuePaging | null {
+  const total = wholeAtLeast(body.total, 0);
+  const page = wholeAtLeast(body.page, 1);
+  const pageSize = wholeAtLeast(body.page_size, 1);
+  if (total === null || page === null || pageSize === null) return null;
+  return {
+    total,
+    page,
+    pageSize,
+    oldestDateIso:
+      typeof body.oldest_lesson_date_iso === "string" &&
+      PLAIN_DATE.test(body.oldest_lesson_date_iso)
+        ? body.oldest_lesson_date_iso
+        : null,
+  };
+}
 
 export type SendResult =
   | { readonly ok: true }
@@ -183,12 +253,13 @@ export function serviceTarget(
 export async function fetchAwaiting(
   target: Target | null,
   fetchImpl: typeof fetch = fetch,
+  page?: PageRequest,
 ): Promise<QueueResult> {
   if (target === null) return { ok: false, reason: "not-configured" };
 
   let res: Response;
   try {
-    res = await fetchImpl(serviceUrl(target.url), {
+    res = await fetchImpl(queueUrl(target.url, page), {
       method: "GET",
       headers: { authorization: `Bearer ${target.token}` },
       cache: "no-store",
@@ -213,7 +284,12 @@ export async function fetchAwaiting(
       lessons?: unknown;
       unmapped?: unknown;
       as_of?: unknown;
+      total?: unknown;
+      page?: unknown;
+      page_size?: unknown;
+      oldest_lesson_date_iso?: unknown;
     };
+    const paging = readPaging(body);
     return {
       ok: true,
       // Absent is treated as ON, matching the service's own default: a page that
@@ -235,9 +311,11 @@ export async function fetchAwaiting(
       // make every age on the page nonsense, and no age is better than a wrong
       // one. Same reason the field is nullable at all.
       asOf:
-        typeof body.as_of === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.as_of)
+        typeof body.as_of === "string" && PLAIN_DATE.test(body.as_of)
           ? body.as_of
           : null,
+      // Left out rather than null, so a reader can only see paging that is there.
+      ...(paging === null ? {} : { paging }),
     };
   } catch {
     console.error("signoff_queue", { outcome: "unreadable" });

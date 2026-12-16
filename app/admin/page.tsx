@@ -8,6 +8,7 @@ import {
   parsePage,
   parseSearch,
   parseView,
+  rosterHref,
   totalForView,
 } from '../lib/signoff-mapping';
 import RosterSearch from './RosterSearch';
@@ -249,8 +250,7 @@ export default async function AdminParentMappingPage({
 
       <Pager
         page={page}
-        view={view}
-        search={search}
+        hrefFor={(p) => rosterHref(view, p, search)}
         total={total}
         window={window}
         hideWhenSingle={total <= PAGE_SIZE}
