@@ -170,8 +170,23 @@ export default function Sidebar({
     </>
   );
 
+  // A LAYOUT ROOT, because the rail is sticky. The active nav pill animates by
+  // `layoutId`, and Motion measures layout in PAGE coordinates. A sticky rail
+  // keeps its place on screen while the page under it scrolls, so its page
+  // position changes with scroll: after a navigation that lands at the top of
+  // the page - the approvals pager sits at the foot of a long list - Motion
+  // read the pill as having moved thousands of pixels up, and replayed the
+  // pill sliding in from the bottom on every Next and Previous (measured 16
+  // Dec 2026: 5917px, springing back to 0). `layoutRoot` makes layouts inside
+  // the rail resolve relative to the rail, so only a real change of tab moves
+  // the pill. `layout` is needed beside it: a root that is not itself measured
+  // gives its children nothing to resolve against (layoutRoot alone left the
+  // replay exactly as it was). A layout root's own changes are applied
+  // instantly, never animated, so the rail itself does not move.
   return (
-    <aside
+    <m.aside
+      layout
+      layoutRoot
       ref={railRef}
       className="sticky top-0 flex h-screen w-sidebar flex-[0_0_var(--spacing-sidebar)] flex-col overflow-hidden border-r border-line bg-surface px-3.5 pb-[18px] pt-[22px] max-[760px]:z-30 max-[760px]:block max-[760px]:h-auto max-[760px]:w-full max-[760px]:flex-none max-[760px]:overflow-visible max-[760px]:border-b max-[760px]:border-b-line max-[760px]:border-r-0 max-[760px]:px-4 max-[760px]:py-2.5"
     >
@@ -242,6 +257,6 @@ export default function Sidebar({
           {drawerContents}
         </div>
       )}
-    </aside>
+    </m.aside>
   );
 }

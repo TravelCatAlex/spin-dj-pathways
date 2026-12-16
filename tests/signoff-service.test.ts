@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   fetchAwaiting,
+  queueUrl,
   requestSend,
   serviceTarget,
   serviceUrl,
@@ -410,5 +411,118 @@ describe("fetchAwaiting - the date ages are counted from", () => {
       });
       expect(await fetchAwaiting(TARGET, impl)).toMatchObject({ asOf: null });
     }
+  });
+});
+
+// ONE PAGE AT A TIME (16 Dec 2026). The page asks for a page; the service sends
+// it with the whole queue's total and oldest date. An older service sends
+// neither, and the page must then behave exactly as it did.
+describe("queueUrl - asking for a page", () => {
+  it("is the bare queue address without a page", () => {
+    expect(queueUrl(URL_BASE)).toBe(URL_BASE);
+  });
+
+  it("adds the page and its size", () => {
+    expect(queueUrl(URL_BASE, { page: 3, pageSize: 25 })).toBe(
+      `${URL_BASE}?page=3&limit=25`,
+    );
+  });
+
+  it("joins onto a base that already carries a query", () => {
+    expect(queueUrl(`${URL_BASE}?x=1`, { page: 2, pageSize: 25 })).toBe(
+      `${URL_BASE}?x=1&page=2&limit=25`,
+    );
+  });
+});
+
+describe("fetchAwaiting - one page of the queue", () => {
+  const pagedBody = {
+    ok: true,
+    lessons: [{ id: ID }],
+    total: 221,
+    page: 3,
+    page_size: 25,
+    oldest_lesson_date_iso: "2026-11-24",
+  };
+
+  it("asks for the page it was given", async () => {
+    const { impl, calls } = fakeFetch({ status: 200, body: pagedBody });
+
+    await fetchAwaiting(TARGET, impl, { page: 3, pageSize: 25 });
+
+    expect(calls[0]?.url).toBe(`${URL_BASE}?page=3&limit=25`);
+  });
+
+  it("carries the WHOLE queue's total and oldest date across", async () => {
+    const { impl } = fakeFetch({ status: 200, body: pagedBody });
+
+    const result = await fetchAwaiting(TARGET, impl, { page: 3, pageSize: 25 });
+
+    expect(result.ok && result.paging).toEqual({
+      total: 221,
+      page: 3,
+      pageSize: 25,
+      oldestDateIso: "2026-11-24",
+    });
+  });
+
+  it("has no paging from a service that sends none - the page counts its rows", async () => {
+    const { impl } = fakeFetch({
+      status: 200,
+      body: { ok: true, lessons: [{ id: ID }] },
+    });
+
+    const result = await fetchAwaiting(TARGET, impl, { page: 1, pageSize: 25 });
+
+    expect(result.ok).toBe(true);
+    expect(result.ok && "paging" in result).toBe(false);
+  });
+
+  // A half-read pager would page through a list it cannot count.
+  it("takes paging all or nothing", async () => {
+    for (const partial of [
+      { total: 221, page: 3 },
+      { total: 221, page_size: 25 },
+      { page: 3, page_size: 25 },
+      { total: -1, page: 1, page_size: 25 },
+      { total: 221, page: 0, page_size: 25 },
+      { total: 2.5, page: 1, page_size: 25 },
+      { total: "221", page: 1, page_size: 25 },
+    ]) {
+      const { impl } = fakeFetch({
+        status: 200,
+        body: { ok: true, lessons: [], ...partial },
+      });
+      const result = await fetchAwaiting(TARGET, impl, { page: 1, pageSize: 25 });
+      expect(result.ok && "paging" in result).toBe(false);
+    }
+  });
+
+  it("keeps the paging but drops an oldest date that is not a plain date", async () => {
+    const { impl } = fakeFetch({
+      status: 200,
+      body: { ...pagedBody, oldest_lesson_date_iso: "24/11/2026" },
+    });
+
+    const result = await fetchAwaiting(TARGET, impl, { page: 3, pageSize: 25 });
+
+    expect(result.ok && result.paging?.oldestDateIso).toBeNull();
+    expect(result.ok && result.paging?.total).toBe(221);
+  });
+
+  it("an empty queue is total 0, not missing paging", async () => {
+    const { impl } = fakeFetch({
+      status: 200,
+      body: { ok: true, lessons: [], total: 0, page: 1, page_size: 25, oldest_lesson_date_iso: null },
+    });
+
+    const result = await fetchAwaiting(TARGET, impl, { page: 1, pageSize: 25 });
+
+    expect(result.ok && result.paging).toEqual({
+      total: 0,
+      page: 1,
+      pageSize: 25,
+      oldestDateIso: null,
+    });
   });
 });

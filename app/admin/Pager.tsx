@@ -1,7 +1,6 @@
 import Link from 'next/link';
 
-import type { PageWindow, RosterView } from '../lib/signoff-mapping';
-import { rosterHref } from '../lib/signoff-mapping';
+import type { PageWindow } from '../lib/signoff-mapping';
 
 /**
  * The pager under the roster.
@@ -20,15 +19,21 @@ import { rosterHref } from '../lib/signoff-mapping';
  */
 export default function Pager({
   page,
-  view,
-  search,
+  hrefFor,
+  label = 'Roster pages',
   total,
   window,
   hideWhenSingle,
 }: {
   page: number;
-  view: RosterView;
-  search: string;
+  /**
+   * The link to a page of THIS list. Passed in rather than built here, so the
+   * roster keeps its view and search across pages and the approvals queue
+   * pages itself - one pager, two lists (16 Dec 2026).
+   */
+  hrefFor: (page: number) => string;
+  /** What the pages are of, for a screen reader. */
+  label?: string;
   total: number;
   window: PageWindow;
   hideWhenSingle: boolean;
@@ -44,7 +49,7 @@ export default function Pager({
   return (
     <nav
       className="mt-4 flex flex-wrap items-center justify-between gap-3"
-      aria-label="Roster pages"
+      aria-label={label}
     >
       <p className="text-[12px] text-ink-soft">
         Showing <strong className="font-semibold text-ink">{firstOnPage}</strong>&ndash;
@@ -61,7 +66,7 @@ export default function Pager({
           goes nowhere still looks clickable and still takes a tab stop.
         */}
         {hasPrevious ? (
-          <Link href={rosterHref(view, page - 1, search)} className={`${step} text-purple hover:border-purple`}>
+          <Link href={hrefFor(page - 1)} className={`${step} text-purple hover:border-purple`}>
             &larr; Previous
           </Link>
         ) : (
@@ -69,7 +74,7 @@ export default function Pager({
         )}
 
         {hasNext ? (
-          <Link href={rosterHref(view, page + 1, search)} className={`${step} text-purple hover:border-purple`}>
+          <Link href={hrefFor(page + 1)} className={`${step} text-purple hover:border-purple`}>
             Next &rarr;
           </Link>
         ) : (

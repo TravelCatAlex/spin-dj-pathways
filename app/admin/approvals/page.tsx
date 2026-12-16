@@ -1,9 +1,11 @@
 import Card from "../../components/molecules/Card";
 import { currentIsAdmin } from "../../lib/require-admin";
+import { pageWindow, parsePage } from "../../lib/signoff-mapping";
 import { fetchAwaiting, serviceTarget } from "../../lib/signoff-service";
 import { groupUnmapped } from "../../lib/unmapped-students";
 import { oldestWaiting, waitingLabel } from "../../lib/waiting-age";
 import ApprovalQueue from "../ApprovalQueue";
+import Pager from "../Pager";
 import UnmappedLessons from "../UnmappedLessons";
 
 /**
@@ -32,6 +34,21 @@ import UnmappedLessons from "../UnmappedLessons";
  */
 export const dynamic = "force-dynamic";
 
+/**
+ * ONE PAGE OF THE QUEUE AT A TIME (16 Dec 2026), the way /admin pages its
+ * roster: the page number lives in the URL, the service sends that page and
+ * the WHOLE queue's total and oldest date beside it, and only that page's
+ * parents are looked up. Asked for all at once, the read grew with the backlog
+ * until it outlasted this portal's patience - "the royalty service did not
+ * answer" at 221 lessons.
+ */
+const PAGE_SIZE = 25;
+
+/** The link to one page of the queue; page 1 is the bare address. */
+function approvalsHref(page: number): string {
+  return page > 1 ? `/admin/approvals?page=${String(page)}` : "/admin/approvals";
+}
+
 const MISSING: Readonly<Record<string, string>> = {
   "not-configured":
     "The royalty service is not configured for this portal yet (SIGNOFF_SERVICE_URL and SIGNOFF_SERVICE_TOKEN), or sign-off is not configured there.",
@@ -39,7 +56,11 @@ const MISSING: Readonly<Record<string, string>> = {
   refused: "The royalty service refused this portal’s request.",
 };
 
-export default async function AdminApprovalsPage() {
+export default async function AdminApprovalsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   if (!(await currentIsAdmin())) {
     return (
       <Card title="Approvals" icon="check" action={null}>
@@ -50,7 +71,11 @@ export default async function AdminApprovalsPage() {
     );
   }
 
-  const result = await fetchAwaiting(serviceTarget());
+  const page = parsePage((await searchParams)["page"]);
+  const result = await fetchAwaiting(serviceTarget(), fetch, {
+    page,
+    pageSize: PAGE_SIZE,
+  });
 
   if (!result.ok) {
     return (
@@ -76,11 +101,24 @@ export default async function AdminApprovalsPage() {
   // alternative - passing a grouped list down - would put the section's own
   // rule in its caller.
   const students = groupUnmapped(result.unmapped);
+  // THE WHOLE QUEUE'S FIGURES, NOT THIS PAGE'S. From a service that pages, the
+  // total and the oldest date are the queue's own; from an older one there is
+  // no paging, the page holds what was sent, and it is counted as before.
+  const paging = result.paging;
+  const total = paging?.total ?? result.lessons.length;
   const queueAge = waitingLabel(
     oldestWaiting(
-      result.lessons.map((lesson) => lesson.lesson_date_iso ?? null),
+      paging === undefined
+        ? result.lessons.map((lesson) => lesson.lesson_date_iso ?? null)
+        : [paging.oldestDateIso],
       result.asOf,
     ),
+  );
+  const window = pageWindow(
+    page,
+    paging?.pageSize ?? PAGE_SIZE,
+    total,
+    result.lessons.length,
   );
   const blockedAge = waitingLabel(
     oldestWaiting(
@@ -97,13 +135,13 @@ export default async function AdminApprovalsPage() {
             Ready to send
           </p>
           <p className="mt-0.5 text-[22px] font-bold leading-tight text-ink">
-            {result.lessons.length}
+            {total}
             <span className="ml-1.5 text-[13px] font-semibold text-ink-soft">
-              {result.lessons.length === 1 ? "lesson" : "lessons"}
+              {total === 1 ? "lesson" : "lessons"}
             </span>
           </p>
           <p className="mt-0.5 text-[11px] text-muted">
-            {result.lessons.length === 0
+            {total === 0
               ? "Nothing is waiting for approval."
               : queueAge === null
                 ? "Each one is emailed only when you send it."
@@ -182,18 +220,28 @@ export default async function AdminApprovalsPage() {
           of the same standing: one you can act on, one you cannot. */}
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-[15px] font-semibold text-ink">Ready to send</h2>
-        {result.lessons.length === 0 ? null : (
+        {total === 0 ? null : (
           <span className="inline-flex items-center whitespace-nowrap rounded-full bg-canvas px-2.5 py-1 text-[11px] font-bold text-ink-soft">
-            {result.lessons.length === 1
-              ? "1 lesson"
-              : `${result.lessons.length} lessons`}
+            {total === 1 ? "1 lesson" : `${total} lessons`}
           </span>
         )}
       </div>
 
       {result.lessons.length === 0 ? (
         <p className="mt-3 rounded-[12px] border border-line bg-canvas px-4 py-3 text-[13px] text-ink-soft">
-          No lesson is waiting for approval.
+          {/* A page past the end - lessons were sent while the admin paged, or
+              a stale link - is not an empty queue, and saying so would be the
+              same lie the error box above refuses to tell. */}
+          {total > 0 ? (
+            <>
+              There is nothing on this page.{" "}
+              <a href={approvalsHref(1)} className="font-semibold text-purple">
+                Go back to the first one.
+              </a>
+            </>
+          ) : (
+            "No lesson is waiting for approval."
+          )}
         </p>
       ) : (
         <div className="mt-3">
@@ -203,6 +251,22 @@ export default async function AdminApprovalsPage() {
             asOf={result.asOf}
           />
         </div>
+      )}
+
+      {/* Only from a service that pages. An older one sent the first 200 and
+          no total, and a pager over a list it cannot count would invent one.
+          Not on a page past the end either: the shared window would read
+          "Showing 0–225 of 221 (page 10 of 9)", and the message above already
+          says what to do. */}
+      {paging === undefined || result.lessons.length === 0 ? null : (
+        <Pager
+          page={page}
+          hrefFor={approvalsHref}
+          label="Approval queue pages"
+          total={total}
+          window={window}
+          hideWhenSingle={total <= paging.pageSize}
+        />
       )}
 
       {/* SHOWN WHATEVER THE QUEUE ABOVE SAYS, because an empty queue with
