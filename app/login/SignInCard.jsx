@@ -10,27 +10,34 @@ import { gate, gateItem, gateButton, GATE_TIMES } from '../lib/motion';
 /**
  * The sign-in card — email, then the code that was emailed.
  *
- * EVERY REFUSAL READS THE SAME, AND THAT IS THE DESIGN RATHER THAN LAZINESS.
- * Asking for a code always advances to the second stage and always says the
- * same sentence, whether the address is on one student record, on sixteen of
- * them, or on none. Measured 8 Oct 2026: 51 addresses in this database sit on
- * more than one student row, the worst is shared by 16, and 17 students have no
- * address at all. A form that answered differently would be a lookup service
- * for who attends this studio. An operator tells those cases apart in RUNBOOK
- * §10a, with the database in front of them; the screen never does.
+ * AN ADDRESS THAT CANNOT SIGN IN IS TOLD SO, by request since 30 Dec 2026. It
+ * used to get the same "a code is on its way" as everybody else, because a form that
+ * answers differently can be used to find out who attends this studio - and a person who
+ * mistyped waited for a code that never came. `lib/refused-address.ts` limits how often
+ * one connection is told; past that the screen reads as it always did.
+ *
+ * A WRONG CODE STILL HAS ONE SENTENCE, whatever the reason.
  *
  * SIGNING IN NEVER CREATES AN ACCOUNT. The server sends `shouldCreateUser:
- * false`, so an address nobody holds gets exactly the silence a typo gets.
+ * false`, so an address nobody holds gets no code, only the message above.
  *
  * The visual language is the role gate's, unchanged — same card, same logo,
  * same staggered entrance — because this is the same door with a real lock on
  * it, and relearning the screen is not part of what sign-in should cost.
  */
 
-/** One sentence for every refusal. See the header. */
+/** One sentence for every refused code. See the header. */
 const REFUSED = 'That code did not work. Check it and try again, or send a new one.';
 
-/** Said after a code is requested, whatever actually happened. */
+/** What `/auth/otp` refuses by name. Any other answer moves on to the code. */
+const CANNOT_SIGN_IN = {
+  not_registered: 'This email is not registered.',
+  // Shared by several people, or on a record with no login. "Not registered" would be
+  // false, and the studio is who can fix either.
+  not_usable: 'This email is registered but cannot be used to sign in. Please contact the studio.',
+};
+
+/** Said when a code was requested and nothing says it was refused. */
 const SENT = 'If that address is on your account, a six-digit code is on its way.';
 
 /** Said only when the request never reached us, which is about the network. */
@@ -81,19 +88,29 @@ export default function SignInCard({ next }) {
     setBusy(true);
     setError(null);
 
+    let refusal;
+
     try {
-      // The answer is deliberately not inspected. That endpoint returns 202 for
-      // every outcome, so there is nothing here worth branching on — and a
-      // branch is exactly what would turn this screen into an oracle.
-      await fetch('/auth/otp', {
+      const response = await fetch('/auth/otp', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ email: email.trim() }),
       });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        refusal = CANNOT_SIGN_IN[body?.error];
+      }
     } catch {
-      // A network failure is genuinely about the connection rather than about
-      // any account, so it is the one thing that may say what went wrong.
       setError(UNREACHABLE);
+      setBusy(false);
+      return;
+    }
+
+    if (refusal) {
+      // Also from "Send another code": the address is what has to change.
+      setError(refusal);
+      setStage('email');
+      setCode('');
       setBusy(false);
       return;
     }
@@ -232,7 +249,11 @@ export default function SignInCard({ next }) {
                 autoComplete="email"
                 autoFocus
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  // It was about the address that is being changed.
+                  setError(null);
+                }}
                 placeholder="you@example.com"
                 className="mb-4 w-full rounded-[10px] border border-line bg-white px-4 py-3 text-center text-ink outline-none focus:border-purple"
               />

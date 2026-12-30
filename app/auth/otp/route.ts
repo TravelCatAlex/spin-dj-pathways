@@ -1,19 +1,23 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
+import { maySayWhy, whyRefused } from '../../lib/refused-address';
 import { sessionSupabase } from '../../lib/supabase-session';
 import { serverSupabase } from '../../lib/supabase';
 
 /**
  * POST /auth/otp - send a one-time code to an address the roll already admits.
  *
- * IT ANSWERS THE SAME WAY EVERY TIME, AND THAT IS THE WHOLE DESIGN. Unknown
- * address, address shared by sixteen students, provider refused, rate limited -
- * all of them return the same 202. A form that answers differently is an oracle
- * for who has an account, and the measurement behind that is not hypothetical:
- * 51 addresses in this database sit on more than one student row and the worst
- * is shared by 16. RUNBOOK §10a is where an operator tells the cases apart,
- * with the database in front of them.
+ * IT SAYS WHEN AN ADDRESS CANNOT SIGN IN, SINCE 30 DEC 2026. Until then every outcome
+ * returned the same 202, so that the form could not be used to find out who has an
+ * account here - and somebody who mistyped waited for a code that was never coming. The
+ * message was asked for with that trade known. Two refusals are told apart, 404
+ * `not_registered` and 409 `not_usable`: see `lib/refused-address.ts`, which also holds
+ * the limit on how many one connection is told.
+ *
+ * EVERYTHING ELSE STILL ANSWERS 202: a lookup that failed, a provider that refused, a
+ * connection over the limit. None of those says anything true about the address.
+ * RUNBOOK §10a is where an operator tells them apart.
  *
  * ============================= WHY IT PROVISIONS =============================
  * Measured 8 Oct 2026, through this form, against live:
@@ -47,16 +51,15 @@ import { serverSupabase } from '../../lib/supabase';
  * indistinguishable from every other failure by design - and is precisely why
  * the otp_disabled above sat unnoticed from the first commit.
  *
- * ONE HONEST WEAKNESS, RECORDED RATHER THAN PAPERED OVER. A refused address now
- * returns without the two round trips an admitted one makes, so the replies
- * differ in TIMING even though they are identical in content. That is a weaker
- * oracle than a different status code and a much weaker one than a different
- * message, but it is not nothing. Equalising it means doing the work anyway for
- * an address we have already decided to refuse, which is its own kind of silly;
- * the honest fix is a rate limit in front of this route, which task 028 lists
- * and this round does not build.
+ * A REFUSED ADDRESS IS ALSO FASTER, because it makes no account and sends nothing. Over
+ * the limit the replies read the same and still differ in timing.
  */
 export const dynamic = 'force-dynamic';
+
+/** Vercel writes this header itself, so a caller cannot choose it. Absent locally. */
+function connectionOf(request: NextRequest): string {
+  return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+}
 
 export async function POST(request: NextRequest) {
   let email: unknown;
@@ -79,10 +82,9 @@ export async function POST(request: NextRequest) {
   // ---------------------------------------------------------------------------
   // Is this address on the roll?
   // ---------------------------------------------------------------------------
-  // SERVICE ROLE, DELIBERATELY, AND IT NEVER LEAVES THIS FUNCTION. The answer is
-  // precisely the fact the 202 above exists to withhold, so `identity_for_email`
-  // is granted to `service_role` alone - a signed-in student cannot call it and
-  // probe addresses. Nothing derived from it reaches the response.
+  // SERVICE ROLE, DELIBERATELY. `identity_for_email` is granted to `service_role`
+  // alone, so a signed-in student cannot call it and probe addresses around the
+  // limit below. The identity it returns never reaches the response.
   const admin = serverSupabase();
 
   const { data: identityId, error: rollError } = await admin.rpc('identity_for_email', {
@@ -97,8 +99,13 @@ export async function POST(request: NextRequest) {
   }
 
   if (identityId == null) {
-    // Zero matches or several. Different facts to an operator, the same
-    // non-answer here, and no code sent either way.
+    // Zero matches or several, and no code sent either way. Asked only while this
+    // connection may be told, so a guesser over the limit costs no more queries.
+    const reason = maySayWhy(connectionOf(request)) ? await whyRefused(admin, address) : null;
+    if (reason !== null) {
+      const status = reason === 'not_registered' ? 404 : 409;
+      return commit(NextResponse.json({ error: reason }, { status }));
+    }
     return commit(NextResponse.json({ ok: true }, { status: 202 }));
   }
 
@@ -151,6 +158,6 @@ export async function POST(request: NextRequest) {
     console.warn('[auth] otp request refused', { status: error.status, code: error.code });
   }
 
-  // 202, always. See the header.
+  // 202 whether or not it was sent. See the header.
   return commit(NextResponse.json({ ok: true }, { status: 202 }));
 }

@@ -5,6 +5,9 @@ import { useEffect, useState } from 'react';
 /**
  * The roster, fetched as the viewer.
  *
+ * NO PAGE OPENS THIS (30 Dec 2026), and its route now returns students only: the
+ * sessions and attendance counts below would need a source of their own first.
+ *
  * NOTHING HERE DECIDES WHO IS SHOWN. `/api/v1/teachers/me/roster` carries the
  * viewer's own JWT and migration 0055's policies answer underneath it, so this
  * component renders whatever came back and has no filtering of its own to get

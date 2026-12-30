@@ -4,6 +4,7 @@ import type { NextRequest } from 'next/server';
 import { landingFor } from '../../../lib/role';
 import type { Role } from '../../../lib/role';
 import { sessionSupabase } from '../../../lib/supabase-session';
+import { nameFor } from '../../../lib/viewer-name';
 
 /**
  * GET /api/v1/me - which role is holding this cookie.
@@ -125,27 +126,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   // an ugly page rather than a leak.
   const isAdmin = identity.is_admin === true;
 
-  // The name the shell greets them by.
-  //
-  // READ FROM THEIR OWN ROLE ROW, through their own session: `student_self_select`
-  // and `teacher_self_select` each return exactly one row - theirs - so there is
-  // no filter here to get wrong. An administrator with no WellnessLiving profile
-  // (migration 0077) has no role row at all, which is what `admin_name` is for.
-  //
   // A NAME IS NOT A WELLNESSLIVING KEY. The rule this route states at length is
   // that `uid` and `k_staff` are never returned; a display name is already shown
   // all over the student and teacher portals and is not the same fact.
-  let name = identity.admin_name ?? '';
-
-  if (name === '' && identity.teacher_id !== null) {
-    const { data } = await db.from('teacher').select('first_name, last_name').limit(1);
-    const t = (data as { first_name: string | null; last_name: string | null }[] | null)?.[0];
-    name = `${t?.first_name ?? ''} ${t?.last_name ?? ''}`.trim();
-  } else if (name === '' && identity.student_id !== null) {
-    const { data } = await db.from('student').select('first_name, last_name').limit(1);
-    const s = (data as { first_name: string | null; last_name: string | null }[] | null)?.[0];
-    name = `${s?.first_name ?? ''} ${s?.last_name ?? ''}`.trim();
-  }
+  const name = await nameFor(db, identity);
 
   return commit(
     NextResponse.json({ role, is_admin: isAdmin, name, home: landingFor(role, isAdmin) }),

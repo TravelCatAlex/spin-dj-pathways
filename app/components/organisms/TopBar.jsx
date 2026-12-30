@@ -26,7 +26,8 @@ export default function TopBar({ loading = false, user, dateLabel }) {
           {/* The name is the only unknown in this line, so only the name waits.
               Skeletoning the whole greeting would blank a sentence we can
               already write. */}
-          Welcome back,{' '}
+          {/* No name, no comma: "Welcome back, !" is what a failed lookup read. */}
+          Welcome back{loading || user.firstName ? ', ' : ''}
           {loading ? (
             <span className="relative inline-block h-[19px] w-28 overflow-hidden rounded align-middle">
               <Skeleton tone="light" rounded="rounded" />

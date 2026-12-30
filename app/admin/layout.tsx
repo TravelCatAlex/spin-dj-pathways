@@ -1,5 +1,8 @@
 import AdminShell from './AdminShell';
 import { requireAdmin } from '../lib/require-admin';
+import { currentRole } from '../lib/require-role';
+import { signoffSheetUrl } from '../lib/signoff-sheet';
+import { viewerName } from '../lib/viewer-name';
 
 /**
  * LAYOUT — /admin
@@ -16,5 +19,19 @@ import { requireAdmin } from '../lib/require-admin';
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   await requireAdmin();
 
-  return <AdminShell>{children}</AdminShell>;
+  const [isTeacher, name] = await Promise.all([
+    // Only for the switch on the profile card (`lib/portal-nav.ts`). A failed lookup
+    // hides the switch; it must not take down the admin section.
+    currentRole().then(
+      (role) => role === 'teacher',
+      () => false,
+    ),
+    viewerName(),
+  ]);
+
+  return (
+    <AdminShell isTeacher={isTeacher} name={name} sheetUrl={signoffSheetUrl()}>
+      {children}
+    </AdminShell>
+  );
 }

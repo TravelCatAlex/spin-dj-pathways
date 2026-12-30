@@ -27,6 +27,8 @@ import {
   Clapperboard,
   ClipboardList,
   Database,
+  ExternalLink,
+  FileSpreadsheet,
   FileText,
   Gamepad2,
   GraduationCap,
@@ -92,6 +94,7 @@ export const ICONS = {
   // picture if the icon set is swapped, which is the whole point of this file.
   pdf: FileTypePdf,
   document: FileText,
+  sheet: FileSpreadsheet,
   image: ImageIcon,
   audio: AudioLines,
   archive: FileArchive,
@@ -153,4 +156,6 @@ export const ICONS = {
   chevronDown: ChevronDown,
   arrowRight: ArrowRight,
   arrowLong: MoveRight,
+  // Leaves this site, in a new tab.
+  external: ExternalLink,
 };

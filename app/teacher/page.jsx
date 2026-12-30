@@ -18,11 +18,11 @@ import { useTeacherLive } from './TeacherShell';
  * box writes that kind, and a public one carries the roster student picker.
  */
 export default function TeacherPage() {
-  const { user, loading, dateLabel, view } = useTeacherLive();
+  const { user, dateLabel, view } = useTeacherLive();
 
   return (
     <>
-      <TopBar loading={loading} user={user} dateLabel={dateLabel} />
+      <TopBar user={user} dateLabel={dateLabel} />
       <Card>
         <NotesManager kind={view} />
       </Card>

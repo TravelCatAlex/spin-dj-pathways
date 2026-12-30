@@ -4,6 +4,8 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 import DashboardLayout from '../components/templates/DashboardLayout';
+import { hrefOf, switchOptions, TEACHER_NAV } from '../lib/portal-nav';
+import { shellUser } from '../lib/shell-user';
 
 /**
  * The teacher's dashboard shell - the student's layout, with the teacher's nav.
@@ -13,20 +15,18 @@ import DashboardLayout from '../components/templates/DashboardLayout';
  * nav is the one thing that differs: Private Notes and Public Notes instead of the
  * student's sections.
  *
- * ONE ROSTER FETCH FEEDS THREE THINGS: the greeting (the teacher's name), the
- * profile block at the foot of the rail, and the Public-note student picker. It is
- * `/api/v1/teachers/me/roster`, which carries the viewer's JWT, so migration 0055's
- * policies decide what comes back - there is no id to pass.
+ * THE NAME DOES NOT COME FROM THE ROSTER. The layout passes it down, so it is there
+ * from the first paint (`lib/viewer-name.ts`); `/api/v1/teachers/me/roster` fills
+ * the student picker and nothing else. The roster used to supply both, so when it
+ * failed (30 Dec 2026 - see that route) the page greeted "Welcome back, !" over an
+ * empty profile. It carries the viewer's JWT, so there is no id to pass.
  *
  * The active view is state here, not a route: the teacher's two views are the same
  * page with a different list, so a query param or a second route would be a URL for
- * a filter. The sidebar switches it; `page.jsx` reads it from context.
+ * a filter. The sidebar switches it; `page.jsx` reads it from context. The admin
+ * portal is the exception: it is another section, so it navigates and never becomes
+ * the view.
  */
-
-const TEACHER_NAV = [
-  { id: 'private', label: 'Private Notes', icon: 'note' },
-  { id: 'public', label: 'Public Notes', icon: 'users' },
-];
 
 const TeacherLiveContext = createContext(null);
 
@@ -47,14 +47,17 @@ function todayLabel() {
   });
 }
 
-export default function TeacherShell({ children }) {
+export default function TeacherShell({ children, isAdmin = false, name = '' }) {
   const router = useRouter();
+  const portals = switchOptions('teacher', isAdmin);
+  const user = shellUser(name, 'Teacher');
 
   const [view, setView] = useState('private');
   const [state, setState] = useState({
-    loading: true,
-    user: { firstName: '', lastName: '', role: 'Teacher', avatarUrl: null },
     students: [],
+    // 'loading' | 'ready' | 'error' - so the picker can tell "nobody yet" from
+    // "not here yet" and "could not be read".
+    rosterStatus: 'loading',
   });
 
   useEffect(() => {
@@ -67,27 +70,14 @@ export default function TeacherShell({ children }) {
           window.location.assign('/login');
           return;
         }
+        if (!response.ok) throw new Error(`roster ${response.status}`);
         const body = await response.json();
-        if (cancelled || !response.ok) {
-          if (!cancelled) setState((prev) => ({ ...prev, loading: false }));
-          return;
+        if (!cancelled) {
+          setState({ students: body.students ?? [], rosterStatus: 'ready' });
         }
-        // The roster returns one full name. Split only to feed the greeting and
-        // the avatar initial - the rest of the name rides along as lastName.
-        const name = body.teacher?.name ?? '';
-        const [firstName, ...rest] = name.split(' ');
-        setState({
-          loading: false,
-          user: {
-            firstName: firstName ?? '',
-            lastName: rest.join(' '),
-            role: 'Teacher',
-            avatarUrl: null,
-          },
-          students: body.students ?? [],
-        });
       } catch {
-        if (!cancelled) setState((prev) => ({ ...prev, loading: false }));
+        // The picker says so; the notes below it still work.
+        if (!cancelled) setState((prev) => ({ ...prev, rosterStatus: 'error' }));
       }
     })();
 
@@ -108,10 +98,20 @@ export default function TeacherShell({ children }) {
     router.refresh();
   }
 
+  function openTab(id) {
+    const href = hrefOf(portals, id);
+    if (href !== undefined) {
+      router.push(href);
+      return;
+    }
+    // The logo sends you 'home'; a teacher's home is their first view.
+    setView(id === 'home' ? 'private' : id);
+  }
+
   const value = {
-    user: state.user,
-    loading: state.loading,
+    user,
     students: state.students,
+    rosterStatus: state.rosterStatus,
     dateLabel: todayLabel(),
     view,
   };
@@ -119,15 +119,13 @@ export default function TeacherShell({ children }) {
   return (
     <TeacherLiveContext.Provider value={value}>
       <DashboardLayout
-        user={state.user}
-        loading={state.loading}
+        user={user}
         navItems={TEACHER_NAV}
         activeTab={view}
-        // The logo sends you 'home'; a teacher's home is their first view.
-        onTabChange={(id) => setView(id === 'home' ? 'private' : id)}
+        onTabChange={openTab}
         onLogout={signOut}
-        // No teacher profile page yet; the block still shows who is signed in.
-        onProfileClick={() => {}}
+        // There is no teacher profile page: the block opens a card instead.
+        profileMenu={portals}
       >
         {children}
       </DashboardLayout>
