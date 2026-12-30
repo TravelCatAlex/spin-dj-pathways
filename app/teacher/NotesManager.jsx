@@ -51,7 +51,7 @@ function formatWhenTime(iso) {
 
 export default function NotesManager({ kind }) {
   const isPublic = kind === 'public';
-  const { students } = useTeacherLive();
+  const { students, rosterStatus } = useTeacherLive();
 
   const [state, setState] = useState({ status: 'loading' });
 
@@ -283,7 +283,15 @@ export default function NotesManager({ kind }) {
           </p>
         )}
 
-        {isPublic && students.length === 0 && (
+        {rosterStatus === 'loading' && (
+          <p className="text-xs text-muted">Loading your students…</p>
+        )}
+        {rosterStatus === 'error' && (
+          <p className="text-xs text-rose-600">
+            Your students could not be loaded. Refresh the page to try again.
+          </p>
+        )}
+        {isPublic && rosterStatus === 'ready' && students.length === 0 && (
           <p className="text-xs text-muted">
             No students on your roster yet — a public note needs someone who has
             attended one of your sessions.
