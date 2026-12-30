@@ -1,19 +1,12 @@
 /**
- * The sidebar entries of the teacher and admin sections, and the one entry in
- * each that leads to the other.
+ * The sidebar entries of the teacher and admin sections, and the switch between the
+ * two.
  *
  * ONE LOGIN, TWO SECTIONS. The studio administrator is normally also a teacher
  * (migration 0075 makes `is_admin` a capability beside the role), so they need a
- * way across in both directions. Until 30 Dec 2026 there was a link above the
- * teacher shell and nothing at all on the admin side: getting back meant typing
- * the URL.
- *
- * SHOWN ONLY TO SOMEBODY WHO CAN OPEN IT. A teacher who is not an administrator
- * never sees "Admin portal", and an administrator with no teacher row (migration
- * 0077) never sees "Teacher portal", which would only bounce them back. Both
- * answers are resolved on the server by the section's layout and passed down.
- * This decides what to RENDER and protects nothing: the guards in those layouts
- * redirect, and the database policies are what refuse.
+ * way across in both directions. It lives on the profile card and nowhere else: a
+ * tab for it in the sidebar was tried and removed (30 Dec 2026) as a second way to
+ * do the same thing.
  */
 export interface NavEntry {
   readonly id: string;
@@ -22,60 +15,77 @@ export interface NavEntry {
   readonly icon: string;
   /** Where it goes. Absent for a teacher view, which is state and not a page. */
   readonly href?: string;
-  /** A light line above it: this entry leaves the section the others belong to. */
-  readonly divided?: boolean;
+  /** Another site: a real link, opened in a new tab. */
+  readonly external?: boolean;
 }
 
-export function teacherNav(isAdmin: boolean): NavEntry[] {
-  return [
-    { id: 'private', label: 'Private Notes', icon: 'note' },
-    { id: 'public', label: 'Public Notes', icon: 'users' },
-    ...(isAdmin
-      ? [
-          {
-            id: 'admin-portal',
-            label: 'Admin portal',
-            icon: 'settings',
-            href: '/admin',
-            divided: true,
-          },
-        ]
-      : []),
-  ];
-}
+export const TEACHER_NAV: readonly NavEntry[] = [
+  { id: 'private', label: 'Private Notes', icon: 'note' },
+  { id: 'public', label: 'Public Notes', icon: 'users' },
+];
 
 /**
  * Two sections since task 044: mapping a student's parent, and releasing the
  * lessons waiting to be emailed. An entry here means a page exists, and the
  * approvals one is expected to be REMOVED when the testing phase ends and the
  * gate is switched off.
+ *
+ * The sheet is where an admin sees what was sent, so it sits beside them. It is there
+ * only when its address is configured - see `signoff-sheet.ts`.
  */
-export function adminNav(isTeacher: boolean): NavEntry[] {
+export function adminNav(sheetUrl?: string): NavEntry[] {
   return [
     { id: 'mapping', label: 'Parent mapping', icon: 'users', href: '/admin' },
     { id: 'approvals', label: 'Approvals', icon: 'check', href: '/admin/approvals' },
-    ...(isTeacher
-      ? [
+    ...(sheetUrl === undefined
+      ? []
+      : [
           {
-            id: 'teacher-portal',
-            label: 'Teacher portal',
-            icon: 'teacher',
-            href: '/teacher',
-            divided: true,
+            id: 'signoff-sheet',
+            label: 'Sign-off sheet',
+            icon: 'sheet',
+            href: sheetUrl,
+            external: true,
           },
-        ]
-      : []),
+        ]),
   ];
 }
 
+export interface PortalChoice extends NavEntry {
+  readonly href: string;
+  /** The portal that is open now. */
+  readonly current: boolean;
+}
+
 /**
- * The same way across, worded for the profile card: "Switch to Admin". Short, or it
- * wraps in a card the width of the rail. Empty for somebody with one role.
+ * Both portals, for the switch on the profile card. Always in the same order, so the
+ * marker crosses over when you do instead of the two names trading places.
+ *
+ * NOTHING FOR SOMEBODY WITH ONE ROLE. A teacher who is not an administrator is never
+ * told the admin side exists, and an administrator with no teacher row (migration
+ * 0077) is not offered a page that would only bounce them back. `holdsBoth` is
+ * resolved on the server by the section's layout and passed down. This decides what
+ * to RENDER and protects nothing: the guards in those layouts redirect, and the
+ * database policies are what refuse.
  */
-export function switchOptions(nav: readonly NavEntry[]): NavEntry[] {
-  return nav
-    .filter((entry) => entry.divided)
-    .map((entry) => ({ ...entry, label: `Switch to ${entry.label.replace(/ portal$/, '')}` }));
+export function switchOptions(here: 'teacher' | 'admin', holdsBoth: boolean): PortalChoice[] {
+  if (!holdsBoth) return [];
+  return [
+    {
+      id: 'teacher-portal',
+      label: 'Teacher',
+      icon: 'teacher',
+      href: '/teacher',
+      current: here === 'teacher',
+    },
+    {
+      id: 'admin-portal',
+      label: 'Admin',
+      icon: 'settings',
+      href: '/admin',
+      current: here === 'admin',
+    },
+  ];
 }
 
 /** The page an entry opens, or undefined for one that is not a page. */

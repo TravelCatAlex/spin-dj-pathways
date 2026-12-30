@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 import DashboardLayout from '../components/templates/DashboardLayout';
-import { hrefOf, switchOptions, teacherNav } from '../lib/portal-nav';
+import { hrefOf, switchOptions, TEACHER_NAV } from '../lib/portal-nav';
 import { shellUser } from '../lib/shell-user';
 
 /**
@@ -23,9 +23,9 @@ import { shellUser } from '../lib/shell-user';
  *
  * The active view is state here, not a route: the teacher's two views are the same
  * page with a different list, so a query param or a second route would be a URL for
- * a filter. The sidebar switches it; `page.jsx` reads it from context. "Admin
- * portal" is the exception: it is another section, so it navigates and never
- * becomes the view.
+ * a filter. The sidebar switches it; `page.jsx` reads it from context. The admin
+ * portal is the exception: it is another section, so it navigates and never becomes
+ * the view.
  */
 
 const TeacherLiveContext = createContext(null);
@@ -49,7 +49,7 @@ function todayLabel() {
 
 export default function TeacherShell({ children, isAdmin = false, name = '' }) {
   const router = useRouter();
-  const nav = teacherNav(isAdmin);
+  const portals = switchOptions('teacher', isAdmin);
   const user = shellUser(name, 'Teacher');
 
   const [view, setView] = useState('private');
@@ -99,7 +99,7 @@ export default function TeacherShell({ children, isAdmin = false, name = '' }) {
   }
 
   function openTab(id) {
-    const href = hrefOf(nav, id);
+    const href = hrefOf(portals, id);
     if (href !== undefined) {
       router.push(href);
       return;
@@ -120,12 +120,12 @@ export default function TeacherShell({ children, isAdmin = false, name = '' }) {
     <TeacherLiveContext.Provider value={value}>
       <DashboardLayout
         user={user}
-        navItems={nav}
+        navItems={TEACHER_NAV}
         activeTab={view}
         onTabChange={openTab}
         onLogout={signOut}
         // There is no teacher profile page: the block opens a card instead.
-        profileMenu={switchOptions(nav)}
+        profileMenu={portals}
       >
         {children}
       </DashboardLayout>

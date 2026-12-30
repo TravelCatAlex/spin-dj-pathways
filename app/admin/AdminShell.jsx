@@ -35,9 +35,10 @@ function todayLabel() {
   });
 }
 
-export default function AdminShell({ children, isTeacher = false, name = '' }) {
+export default function AdminShell({ children, isTeacher = false, name = '', sheetUrl }) {
   const router = useRouter();
-  const nav = adminNav(isTeacher);
+  const nav = adminNav(sheetUrl);
+  const portals = switchOptions('admin', isTeacher);
   const user = shellUser(name, 'Administrator');
   const pathname = usePathname();
 
@@ -63,11 +64,11 @@ export default function AdminShell({ children, isTeacher = false, name = '' }) {
       navItems={nav}
       activeTab={active}
       // The logo sends 'home', which is no entry: it opens the first section.
-      onTabChange={(id) => router.push(hrefOf(nav, id) ?? '/admin')}
+      onTabChange={(id) => router.push(hrefOf([...nav, ...portals], id) ?? '/admin')}
       onLogout={signOut}
       // No administrator profile page: the block opens a card saying who is signed
       // in, which on a screen holding other people's contact details is worth having.
-      profileMenu={switchOptions(nav)}
+      profileMenu={portals}
     >
       {/*
         The greeting lives HERE rather than in the page: the page is a Server

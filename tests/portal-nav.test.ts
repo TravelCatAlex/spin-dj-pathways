@@ -1,73 +1,66 @@
 import { describe, expect, it } from 'vitest';
 
 import { ICONS } from '../app/components/atoms/iconRegistry';
-import { adminNav, hrefOf, switchOptions, teacherNav } from '../app/lib/portal-nav';
+import { adminNav, hrefOf, switchOptions, TEACHER_NAV } from '../app/lib/portal-nav';
 
-const labels = (nav: { label: string }[]) => nav.map((entry) => entry.label);
+const ADMIN_NAV = adminNav();
+const WITH_SHEET = adminNav('https://sheets.example.test/d/abc');
 
-describe('the way across between the teacher and admin sections', () => {
-  it('a teacher who is an administrator gets a tab to the admin portal, last', () => {
-    const nav = teacherNav(true);
-    expect(labels(nav)).toEqual(['Private Notes', 'Public Notes', 'Admin portal']);
-    expect(hrefOf(nav, 'admin-portal')).toBe('/admin');
+const labels = (nav: readonly { label: string }[]) => nav.map((entry) => entry.label);
+
+describe('the sidebar entries', () => {
+  // The way across is on the profile card. A tab for it was removed on 30 Dec 2026.
+  it('are the pages of the section, with no tab to the other portal', () => {
+    expect(labels(TEACHER_NAV)).toEqual(['Private Notes', 'Public Notes']);
+    expect(labels(ADMIN_NAV)).toEqual(['Parent mapping', 'Approvals']);
   });
 
-  it('a teacher who is not an administrator is not told it exists', () => {
-    expect(labels(teacherNav(false))).toEqual(['Private Notes', 'Public Notes']);
-  });
-
-  it('an administrator who teaches gets a tab back to the teacher portal, last', () => {
-    const nav = adminNav(true);
-    expect(labels(nav)).toEqual(['Parent mapping', 'Approvals', 'Teacher portal']);
-    expect(hrefOf(nav, 'teacher-portal')).toBe('/teacher');
-  });
-
-  // It would send them to /teacher, whose guard sends them straight back.
-  it('an administrator with no teacher row gets no such tab', () => {
-    expect(labels(adminNav(false))).toEqual(['Parent mapping', 'Approvals']);
-  });
-
-  // The line says "this one goes somewhere else", so it belongs to that entry only.
-  it('only the entry that leaves the section has a line above it', () => {
-    const divided = (nav: ReturnType<typeof teacherNav>) =>
-      nav.filter((entry) => entry.divided).map((entry) => entry.id);
-    expect(divided(teacherNav(true))).toEqual(['admin-portal']);
-    expect(divided(adminNav(true))).toEqual(['teacher-portal']);
-    expect(divided([...teacherNav(false), ...adminNav(false)])).toEqual([]);
-  });
-
-  it('the profile card offers the other side, and only that', () => {
-    expect(labels(switchOptions(teacherNav(true)))).toEqual(['Switch to Admin']);
-    expect(labels(switchOptions(adminNav(true)))).toEqual(['Switch to Teacher']);
-    expect(switchOptions(teacherNav(false))).toEqual([]);
-    expect(switchOptions(adminNav(false))).toEqual([]);
-  });
-
-  // The shells navigate by id, so the card's entry has to be one the nav knows.
-  it('the card goes where the tab goes', () => {
-    for (const nav of [teacherNav(true), adminNav(true)]) {
-      const [option] = switchOptions(nav);
-      expect(hrefOf(nav, option?.id ?? '')).toBe(option?.href);
-      expect(option?.href).toBeDefined();
-    }
+  it('the sheet comes last, and only the sheet is another site', () => {
+    expect(labels(WITH_SHEET)).toEqual(['Parent mapping', 'Approvals', 'Sign-off sheet']);
+    expect(WITH_SHEET.filter((entry) => entry.external).map((entry) => entry.id)).toEqual([
+      'signoff-sheet',
+    ]);
   });
 
   // The two note views share one page: an href here would leave it.
   it('the note views are not pages, and neither is the logo', () => {
-    const nav = teacherNav(true);
-    for (const id of ['private', 'public', 'home']) expect(hrefOf(nav, id)).toBeUndefined();
+    for (const id of ['private', 'public', 'home']) expect(hrefOf(TEACHER_NAV, id)).toBeUndefined();
   });
 
   it('the admin sections keep their addresses', () => {
-    const nav = adminNav(true);
-    expect(hrefOf(nav, 'mapping')).toBe('/admin');
-    expect(hrefOf(nav, 'approvals')).toBe('/admin/approvals');
+    expect(hrefOf(ADMIN_NAV, 'mapping')).toBe('/admin');
+    expect(hrefOf(ADMIN_NAV, 'approvals')).toBe('/admin/approvals');
   });
+});
 
-  // An unknown icon name renders nothing, silently.
-  it('every entry names an icon that exists', () => {
-    for (const { icon } of [...teacherNav(true), ...adminNav(true)]) {
-      expect(Object.keys(ICONS)).toContain(icon);
+describe('the switch between the two portals', () => {
+  it('shows both sides in one order, and marks the open one', () => {
+    for (const here of ['teacher', 'admin'] as const) {
+      const choices = switchOptions(here, true);
+      expect(labels(choices)).toEqual(['Teacher', 'Admin']);
+      expect(choices.filter((choice) => choice.current).map((choice) => choice.id)).toEqual([
+        `${here}-portal`,
+      ]);
     }
   });
+
+  it('leads to the other side', () => {
+    const target = (here: 'teacher' | 'admin') =>
+      switchOptions(here, true).find((choice) => !choice.current)?.href;
+    expect(target('teacher')).toBe('/admin');
+    expect(target('admin')).toBe('/teacher');
+  });
+
+  // A page they cannot open would only send them straight back.
+  it('is not offered to somebody with one role', () => {
+    expect(switchOptions('teacher', false)).toEqual([]);
+    expect(switchOptions('admin', false)).toEqual([]);
+  });
+});
+
+// An unknown icon name renders nothing, silently.
+it('every entry names an icon that exists', () => {
+  for (const { icon } of [...TEACHER_NAV, ...WITH_SHEET, ...switchOptions('teacher', true)]) {
+    expect(Object.keys(ICONS)).toContain(icon);
+  }
 });

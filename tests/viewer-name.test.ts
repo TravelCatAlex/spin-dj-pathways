@@ -37,6 +37,7 @@ vi.stubGlobal('React', React);
 
 const { viewerName } = await import('../app/lib/viewer-name');
 const { shellUser } = await import('../app/lib/shell-user');
+const { switchOptions } = await import('../app/lib/portal-nav');
 const AdminShell = (await import('../app/admin/AdminShell')).default as ComponentType<object>;
 const TeacherShell = (await import('../app/teacher/TeacherShell')).default as ComponentType<object>;
 const ProfileMenu = (await import('../app/components/molecules/ProfileMenu'))
@@ -107,10 +108,26 @@ describe('the shells', () => {
 
   it('show the full name, the role and the switch on the card', () => {
     const user = shellUser('Ada Example', 'Teacher');
-    const items = [{ id: 'admin-portal', label: 'Switch to Admin', icon: 'settings' }];
+    const items = switchOptions('teacher', true);
     const card = html(ProfileMenu, { id: 'x', user, items });
-    for (const text of ['Ada Example', 'Teacher', 'Switch to Admin']) expect(card).toContain(text);
-    expect(html(ProfileMenu, { id: 'x', user })).not.toContain('<button');
+    for (const text of ['Ada Example', 'Switch portal']) expect(card).toContain(text);
+    // One thing to press, and it is the side that is not open.
+    expect(card.match(/<button/g)).toHaveLength(1);
+    expect(card).toContain('aria-label="Switch to Admin"');
+    const alone = html(ProfileMenu, { id: 'x', user });
+    expect(alone).toContain('Teacher');
+    expect(alone).not.toContain('<button');
+    expect(alone).not.toContain('Switch portal');
+  });
+
+  // The other portal takes seconds to open, and silence there reads as a dead switch.
+  it('say which portal is opening, and mark it as pressed already', () => {
+    const user = shellUser('Ada Example', 'Teacher');
+    const items = switchOptions('teacher', true);
+    const card = html(ProfileMenu, { id: 'x', user, items, pendingId: 'admin-portal' });
+    expect(card).toContain('Opening Admin…');
+    expect(card).not.toContain('Switch portal');
+    expect(card.match(/<button[^>]*>/)?.[0]).toContain('aria-disabled="true"');
   });
 
   it('greet somebody by first name, and nobody without a stray comma', () => {

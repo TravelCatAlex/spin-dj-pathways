@@ -48,7 +48,9 @@ is what kept Sidebar, NavItem and the mobile drawer untouched by the move.
 | Component | Composed of |
 | --- | --- |
 | `Card` | `SectionTitle` + surface + header action slot |
-| `NavItem` | `Icon` + label, active state |
+| `NavItem` | `Icon` + label, active state; a new-tab link when given `href` |
+| `PortalSwitch` | both portals side by side, a pill on the open one, and "Opening…" while the other loads |
+| `ProfileMenu` | the card the profile block opens: name, role + `PortalSwitch` for somebody with both |
 | `ContextChip` | `Icon` + label-over-value |
 | `Stepper` | `StepDot` × n + `StepConnector` |
 | `StageCallout` | stage + next action + go button (white panel) |

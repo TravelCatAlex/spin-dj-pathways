@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { AnimatePresence, m } from 'motion/react';
 
 import NavItem from '../molecules/NavItem';
@@ -42,6 +42,10 @@ export default function Sidebar({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  // Opening the other portal takes seconds. The router's own update is a transition,
+  // so wrapping it in one says when the new page has arrived.
+  const [switching, startSwitch] = useTransition();
+  const [switchTo, setSwitchTo] = useState(null);
   const railRef = useRef(null);
   const footerRef = useRef(null);
   const profileButtonRef = useRef(null);
@@ -112,10 +116,20 @@ export default function Sidebar({
     };
   }, [profileOpen]);
 
-  const handleTabChange = (id) => {
-    onTabChange(id);
+  const closeMenus = () => {
     setMenuOpen(false);
     setProfileOpen(false);
+  };
+
+  const handleTabChange = (id) => {
+    onTabChange(id);
+    closeMenus();
+  };
+
+  // Unlike a tab, this leaves the card open: it is what says the page is on its way.
+  const handleSwitch = (id) => {
+    setSwitchTo(id);
+    startSwitch(() => onTabChange(id));
   };
 
   const handleProfileClick = () => {
@@ -133,26 +147,16 @@ export default function Sidebar({
     <>
       <nav className="flex flex-col gap-[3px]" aria-label="Main">
         {navItems.map((item, idx) => (
-          <Fragment key={item.id}>
-            {/* Arrives with the item it introduces, not before it. */}
-            {item.divided && (
-              <m.span
-                custom={RAIL_TIMES.firstItem + idx * RAIL_TIMES.betweenItems}
-                variants={railItem}
-                initial="hidden"
-                animate="show"
-                aria-hidden="true"
-                className="mx-3 my-2 block border-t border-line"
-              />
-            )}
-            <NavItem
-              icon={item.icon}
-              label={item.label}
-              active={activeTab === item.id}
-              delay={RAIL_TIMES.firstItem + idx * RAIL_TIMES.betweenItems}
-              onClick={() => handleTabChange(item.id)}
-            />
-          </Fragment>
+          <NavItem
+            key={item.id}
+            icon={item.icon}
+            label={item.label}
+            active={activeTab === item.id}
+            href={item.external ? item.href : undefined}
+            delay={RAIL_TIMES.firstItem + idx * RAIL_TIMES.betweenItems}
+            // The browser opens an external link; the menu only has to get out of the way.
+            onClick={() => (item.external ? closeMenus() : handleTabChange(item.id))}
+          />
         ))}
       </nav>
 
@@ -172,7 +176,8 @@ export default function Sidebar({
               id={PROFILE_MENU_ID}
               user={user}
               items={profileMenu}
-              onSelect={handleTabChange}
+              pendingId={switching ? switchTo : null}
+              onSelect={handleSwitch}
             />
           )}
         </AnimatePresence>
@@ -183,7 +188,9 @@ export default function Sidebar({
           aria-expanded={profileMenu ? profileOpen : undefined}
           aria-controls={profileMenu && profileOpen ? PROFILE_MENU_ID : undefined}
           aria-label={loading ? 'Loading your profile' : `${user.firstName}, ${user.role} — open profile`}
-          className="mb-3 flex w-full items-center gap-[11px] rounded-[10px] border-0 bg-transparent px-1.5 py-1 text-left transition-colors duration-150 ease-out hover:bg-purple-100/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple max-[760px]:mb-0 max-[760px]:w-auto"
+          className={`mb-3 flex w-full items-center gap-[11px] rounded-[10px] border-0 px-1.5 py-1 text-left transition-colors duration-150 ease-out hover:bg-purple-100/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple max-[760px]:mb-0 max-[760px]:w-auto ${
+            profileOpen ? 'bg-surface/60' : 'bg-transparent'
+          }`}
         >
           {/* The avatar waits too. It draws the INITIAL of whatever name it is
               given, so with the fixture still in place it showed an "A" and then
@@ -219,9 +226,10 @@ export default function Sidebar({
               </>
             )}
           </span>
+          {/* The card opens upwards, so its arrow points up until it is open. */}
           <span
             className={`ml-auto text-[11px] text-muted transition-transform duration-150 ease-out max-[760px]:hidden ${
-              profileOpen ? 'rotate-180' : ''
+              profileMenu && !profileOpen ? 'rotate-180' : ''
             }`}
           >
             <Icon name="chevronDown" size={14} />

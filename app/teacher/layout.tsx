@@ -17,10 +17,9 @@ import TeacherShell from './TeacherShell';
  * them and every policy compares with `=`. The redirect exists so that person
  * gets their own dashboard instead of a correct-but-blank one.
  *
- * THE WAY TO `/admin` IS A SIDEBAR TAB (30 Dec 2026), asked for by the studio. It
- * was a link above the shell, on the reasoning that mapping parents is a rare
- * errand; it is now daily work, and the admin side had no way back at all. See
- * `lib/portal-nav.ts` for both directions.
+ * THE WAY TO `/admin` IS THE SWITCH ON THE PROFILE CARD (30 Dec 2026), asked for by
+ * the studio. It was a link above the shell, and the admin side had no way back at
+ * all. See `lib/portal-nav.ts` for both directions.
  *
  * Resolved on the server, so a teacher who is not an admin is not sent markup
  * mentioning a section they cannot open.
