@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { AnimatePresence, m } from 'motion/react';
 
 import NavItem from '../molecules/NavItem';
+import ProfileMenu from '../molecules/ProfileMenu';
 import Avatar from '../atoms/Avatar';
 import Skeleton from '../atoms/Skeleton';
 import MenuToggle from '../atoms/MenuToggle';
@@ -13,6 +14,7 @@ import { NAV_ITEMS } from '../../lib/fixtures';
 import { railItem, RAIL_TIMES, spring } from '../../lib/motion';
 
 const DRAWER_ID = 'sidebar-drawer';
+const PROFILE_MENU_ID = 'sidebar-profile-menu';
 
 /**
  * ORGANISM — Sidebar
@@ -29,6 +31,9 @@ export default function Sidebar({
   onTabChange,
   onLogout,
   onProfileClick,
+  // Given (even empty), the profile block opens a card here instead of calling
+  // `onProfileClick`. The student shell has a profile PAGE and passes nothing.
+  profileMenu,
   loading = false,
   // The nav defaults to the student's items, so the student shell is unchanged.
   // The teacher shell passes its own (Private / Public notes) - one Sidebar,
@@ -36,7 +41,14 @@ export default function Sidebar({
   navItems = NAV_ITEMS,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  // Opening the other portal takes seconds. The router's own update is a transition,
+  // so wrapping it in one says when the new page has arrived.
+  const [switching, startSwitch] = useTransition();
+  const [switchTo, setSwitchTo] = useState(null);
   const railRef = useRef(null);
+  const footerRef = useRef(null);
+  const profileButtonRef = useRef(null);
 
   // Whether the rail is in its mobile form. The drawer can only animate out if
   // it actually unmounts, and it can only unmount on mobile — on desktop it is
@@ -79,12 +91,52 @@ export default function Sidebar({
     };
   }, [menuOpen]);
 
+  // The profile card closes the same way, but on a press anywhere outside ITSELF:
+  // the rest of the rail counts as elsewhere. Escape hands focus back to the block
+  // that opened it, or a keyboard user is left on an element that is gone.
+  useEffect(() => {
+    if (!profileOpen) return undefined;
+
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      setProfileOpen(false);
+      profileButtonRef.current?.focus();
+    };
+
+    const onPointerDown = (e) => {
+      if (!footerRef.current?.contains(e.target)) setProfileOpen(false);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [profileOpen]);
+
+  const closeMenus = () => {
+    setMenuOpen(false);
+    setProfileOpen(false);
+  };
+
   const handleTabChange = (id) => {
     onTabChange(id);
-    setMenuOpen(false);
+    closeMenus();
+  };
+
+  // Unlike a tab, this leaves the card open: it is what says the page is on its way.
+  const handleSwitch = (id) => {
+    setSwitchTo(id);
+    startSwitch(() => onTabChange(id));
   };
 
   const handleProfileClick = () => {
+    if (profileMenu) {
+      setProfileOpen((v) => !v);
+      return;
+    }
     onProfileClick?.();
     setMenuOpen(false);
   };
@@ -100,8 +152,10 @@ export default function Sidebar({
             icon={item.icon}
             label={item.label}
             active={activeTab === item.id}
+            href={item.external ? item.href : undefined}
             delay={RAIL_TIMES.firstItem + idx * RAIL_TIMES.betweenItems}
-            onClick={() => handleTabChange(item.id)}
+            // The browser opens an external link; the menu only has to get out of the way.
+            onClick={() => (item.external ? closeMenus() : handleTabChange(item.id))}
           />
         ))}
       </nav>
@@ -109,17 +163,34 @@ export default function Sidebar({
       {/* No divider rule: the wash's curved edge does that job on desktop, so
           the hairline only comes back once the wash is hidden. */}
       <m.div
+        ref={footerRef}
         custom={RAIL_TIMES.firstItem + navItems.length * RAIL_TIMES.betweenItems}
         variants={railItem}
         initial="hidden"
         animate="show"
-        className="relative z-[1] mt-auto pt-9 max-[760px]:mt-3 max-[760px]:flex max-[760px]:items-center max-[760px]:justify-between max-[760px]:gap-3 max-[760px]:border-t max-[760px]:border-line max-[760px]:pt-3"
+        className="relative z-[1] mt-auto pt-9 max-[760px]:mt-3 max-[760px]:flex max-[760px]:flex-wrap max-[760px]:items-center max-[760px]:justify-between max-[760px]:gap-3 max-[760px]:border-t max-[760px]:border-line max-[760px]:pt-3"
       >
+        <AnimatePresence>
+          {profileMenu && profileOpen && (
+            <ProfileMenu
+              id={PROFILE_MENU_ID}
+              user={user}
+              items={profileMenu}
+              pendingId={switching ? switchTo : null}
+              onSelect={handleSwitch}
+            />
+          )}
+        </AnimatePresence>
         <button
+          ref={profileButtonRef}
           type="button"
           onClick={handleProfileClick}
+          aria-expanded={profileMenu ? profileOpen : undefined}
+          aria-controls={profileMenu && profileOpen ? PROFILE_MENU_ID : undefined}
           aria-label={loading ? 'Loading your profile' : `${user.firstName}, ${user.role} — open profile`}
-          className="mb-3 flex w-full items-center gap-[11px] rounded-[10px] border-0 bg-transparent px-1.5 py-1 text-left transition-colors duration-150 ease-out hover:bg-purple-100/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple max-[760px]:mb-0 max-[760px]:w-auto"
+          className={`mb-3 flex w-full items-center gap-[11px] rounded-[10px] border-0 px-1.5 py-1 text-left transition-colors duration-150 ease-out hover:bg-purple-100/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple max-[760px]:mb-0 max-[760px]:w-auto ${
+            profileOpen ? 'bg-surface/60' : 'bg-transparent'
+          }`}
         >
           {/* The avatar waits too. It draws the INITIAL of whatever name it is
               given, so with the fixture still in place it showed an "A" and then
@@ -155,7 +226,12 @@ export default function Sidebar({
               </>
             )}
           </span>
-          <span className="ml-auto text-[11px] text-muted max-[760px]:hidden">
+          {/* The card opens upwards, so its arrow points up until it is open. */}
+          <span
+            className={`ml-auto text-[11px] text-muted transition-transform duration-150 ease-out max-[760px]:hidden ${
+              profileMenu && !profileOpen ? 'rotate-180' : ''
+            }`}
+          >
             <Icon name="chevronDown" size={14} />
           </span>
         </button>

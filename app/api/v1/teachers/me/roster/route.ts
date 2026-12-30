@@ -9,10 +9,9 @@ import { sessionSupabase } from '../../../../../lib/supabase-session';
  * =========================== NO ID, FOR THE SAME REASON ===========================
  * There is no teacher id in this path and nothing to pass. The client below
  * carries the VIEWER'S OWN JWT, so migration 0055's policies decide every query
- * here: `class_session` returns the sessions they are named on, `cohort` the
- * groups those belong to, `attendance_record` the attendance on them, and
- * `student` the humans who turned up. A handler that forgot to filter would
- * still return nothing it should not.
+ * here: `teacher` returns their own row and `student` the humans who turned up to
+ * their sessions. A handler that forgot to filter would still return nothing it
+ * should not.
  *
  * This route therefore contains NO authorisation logic at all, and that absence
  * is the design. The dashboard route beside it says the same thing at length.
@@ -25,44 +24,23 @@ import { sessionSupabase } from '../../../../../lib/supabase-session';
  * of it would drift, and the drift would show a teacher a student the database
  * then refuses to return.
  *
+ * STUDENTS ONLY, SINCE 30 DEC 2026. It also returned every session, its attendance
+ * and the cohorts, for a roster screen no page opens. 0055's policies call a
+ * function per row, and with some 50,000 sessions and 50,000 attendance rows the
+ * request answered 500 after nine or ten seconds - so the one thing the page does
+ * use, the note picker's students, never arrived. Do not add either table back
+ * here while those policies are per-row.
+ *
  * READ-ONLY. There is no POST here and there is no write policy behind it: a
  * teacher cannot mark attendance, and task 032 scoped that out deliberately.
  */
 export const dynamic = 'force-dynamic';
-
-interface SessionRow {
-  id: string;
-  cohort_id: string | null;
-  title: string | null;
-  starts_at: string | null;
-  /**
-   * The studio's WALL TIME, as WellnessLiving sent it - see the long note in
-   * the student dashboard route. It cannot be derived from `starts_at`, and
-   * rendering `starts_at` in the browser shows the VIEWER's timezone, which is
-   * nobody's class time.
-   */
-  local_start: string | null;
-  timezone_label: string | null;
-  is_cancelled: boolean | null;
-}
-
-interface AttendanceRow {
-  class_session_id: string | null;
-  student_id: string | null;
-  is_attended: boolean | null;
-  is_no_show: boolean | null;
-}
 
 interface StudentRow {
   id: string;
   first_name: string | null;
   last_name: string | null;
   email: string | null;
-}
-
-interface CohortRow {
-  id: string;
-  title: string | null;
 }
 
 function fullName(first: string | null, last: string | null): string | null {
@@ -130,40 +108,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     );
   }
 
-  // Every session this teacher is named on. No `.in()` and no id list, so the
-  // URL-length trap the dashboard route documents cannot arise here: the filter
-  // is a policy, not a query string.
-  const { data: sessionRows, error: sessionError } = await db
-    .from('class_session')
-    .select('id, cohort_id, title, starts_at, local_start, timezone_label, is_cancelled')
-    .order('starts_at', { ascending: false });
-
-  if (sessionError) {
-    return commit(
-      NextResponse.json(
-        { error: { code: 'query_failed', message: sessionError.message } },
-        { status: 500 },
-      ),
-    );
-  }
-
-  const sessions = (sessionRows ?? []) as SessionRow[];
-
-  const { data: attendanceRows, error: attendanceError } = await db
-    .from('attendance_record')
-    .select('class_session_id, student_id, is_attended, is_no_show');
-
-  if (attendanceError) {
-    return commit(
-      NextResponse.json(
-        { error: { code: 'query_failed', message: attendanceError.message } },
-        { status: 500 },
-      ),
-    );
-  }
-
-  const attendance = (attendanceRows ?? []) as AttendanceRow[];
-
   const { data: studentRows, error: studentError } = await db
     .from('student')
     .select('id, first_name, last_name, email')
@@ -180,32 +124,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   const students = (studentRows ?? []) as StudentRow[];
 
-  const { data: cohortRows, error: cohortError } = await db
-    .from('cohort')
-    .select('id, title');
-
-  if (cohortError) {
-    return commit(
-      NextResponse.json(
-        { error: { code: 'query_failed', message: cohortError.message } },
-        { status: 500 },
-      ),
-    );
-  }
-
-  const cohorts = (cohortRows ?? []) as CohortRow[];
-  const cohortTitle = new Map(cohorts.map((c) => [c.id, c.title]));
-
-  // How many of this teacher's sessions each student attended. Counted from the
-  // rows RLS already returned, so it cannot include a session somebody else
-  // taught - there is no way to ask for one.
-  const attendedCount = new Map<string, number>();
-  for (const row of attendance) {
-    if (row.student_id === null) continue;
-    if (row.is_attended !== true) continue;
-    attendedCount.set(row.student_id, (attendedCount.get(row.student_id) ?? 0) + 1);
-  }
-
   return commit(
     NextResponse.json({
       teacher: {
@@ -221,24 +139,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         id: s.id,
         name: fullName(s.first_name, s.last_name),
         email: s.email,
-        sessions_attended: attendedCount.get(s.id) ?? 0,
       })),
-      sessions: sessions.map((s) => ({
-        id: s.id,
-        title: s.title,
-        cohort: s.cohort_id === null ? null : (cohortTitle.get(s.cohort_id) ?? null),
-        starts_at: s.starts_at,
-        local_start: s.local_start,
-        timezone_label: s.timezone_label,
-        is_cancelled: s.is_cancelled,
-        attended: attendance.filter(
-          (a) => a.class_session_id === s.id && a.is_attended === true,
-        ).length,
-        no_shows: attendance.filter(
-          (a) => a.class_session_id === s.id && a.is_no_show === true,
-        ).length,
-      })),
-      cohorts: cohorts.map((c) => ({ id: c.id, title: c.title })),
     }),
   );
 }
